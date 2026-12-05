@@ -10,8 +10,9 @@
 //   - the host is not a special-use name (`localhost`, `*.localhost`,
 //     `*.local`, `*.internal`, `*.home.arpa`) and not an IP literal in a
 //     non-public range (loopback, RFC 1918, link-local / cloud metadata,
-//     CGNAT, IPv4-mapped / -compatible IPv6, NAT64, ULA, …), unless
-//     `allowPrivate` is set;
+//     CGNAT, 6to4 relay anycast, ULA, IPv6 outside 2000::/3, …, and every
+//     IPv6 form embedding a non-public IPv4 address: mapped, compatible,
+//     NAT64, 6to4, Teredo), unless `allowPrivate` is set;
 //   - if `allowHosts` is given, the host matches one of its entries.
 //     The allow-list only ever narrows: it never re-admits a blocked
 //     address.
@@ -96,32 +97,50 @@ export class BlockedEndpointError extends Error {
 
 // ─── IP classification ─────────────────────────────────────────────────
 
-// [network, prefix length]. Mirrors the affinidi-did-web classifier, plus
-// the documentation ranges from the SEC-4045 conformance vectors.
-const V4_BLOCKED = [
-  ["0.0.0.0", 8], //        "this network"
-  ["10.0.0.0", 8], //       private (RFC 1918)
-  ["100.64.0.0", 10], //    shared address space / CGNAT (Alibaba metadata 100.100.100.200)
-  ["127.0.0.0", 8], //      loopback
-  ["169.254.0.0", 16], //   link-local (cloud metadata 169.254.169.254)
-  ["172.16.0.0", 12], //    private (RFC 1918)
-  ["192.0.0.0", 24], //     IETF protocol assignments
-  ["192.0.2.0", 24], //     documentation (TEST-NET-1)
-  ["192.168.0.0", 16], //   private (RFC 1918)
-  ["198.18.0.0", 15], //    benchmarking
-  ["198.51.100.0", 24], //  documentation (TEST-NET-2)
-  ["203.0.113.0", 24], //   documentation (TEST-NET-3)
-  ["224.0.0.0", 4], //      multicast
-  ["240.0.0.0", 4], //      reserved, incl. 255.255.255.255 broadcast
-].map(([net, prefix]) => [v4ToUint(parseIpv4(net)), prefix]);
+// A port of `affinidi-net-guard`'s `classify` (0.1.4), rule for rule, so
+// that this guard and the Rust one agree on every address. The shared
+// conformance vectors (test/fixtures/net-guard/egress-vectors.v1.json) and
+// the crate's classify table (test/net-guard-classify-table.test.js) pin it.
+//
+// The class names are the crate's `IpClass` `Display` form: a kebab-case
+// class, or `"<inner> via <embedding>"` for an IPv6 address carrying an IPv4
+// destination. Only `global` and `global via …` are routable.
 
 /**
- * True if `ip` is an address the SDK must not dial by default.
+ * Classify an IP literal for egress purposes, as `affinidi-net-guard`
+ * does: `"global"`, `"loopback"`, `"private"`, `"link-local"`,
+ * `"shared-cgnat"`, `"this-network"`, `"broadcast"`, `"multicast"`,
+ * `"documentation"`, `"benchmarking"`, `"protocol-assignment"`,
+ * `"reserved"`, `"unique-local"`, `"site-local"`, or
+ * `"<inner> via <embedding>"` where `<embedding>` is one of `v4-mapped`,
+ * `v4-compatible`, `nat64`, `nat64-local-use`, `6to4`, `teredo`.
  *
- * Accepts a dotted-quad IPv4 address or an IPv6 address (brackets
- * optional). IPv6 forms that embed an IPv4 address (IPv4-mapped
- * `::ffff:0:0/96`, IPv4-compatible `::/96`, NAT64 `64:ff9b::/96`, 6to4
- * `2002::/16`) are judged by the embedded address.
+ * Accepts a strict dotted-quad IPv4 address or an IPv6 address (brackets
+ * optional). Returns `null` for anything that is not a well-formed IP
+ * literal (a hostname, a zone-scoped address, `0177.0.0.1`, …).
+ *
+ * @param {string} ip
+ * @returns {string | null}
+ */
+export function classifyIp(ip) {
+  if (typeof ip !== "string") {
+    throw new TypeError("net-guard: classifyIp expects a string");
+  }
+  const v4 = parseIpv4(ip);
+  if (v4) return classifyV4(v4);
+  const v6 = parseIpv6(ip);
+  if (v6) return classifyV6(v6);
+  return null;
+}
+
+/**
+ * True if `ip` is an address the SDK must not dial by default: anything
+ * {@link classifyIp} does not call `global` or `global via …`.
+ *
+ * IPv6 forms that embed an IPv4 address (IPv4-mapped `::ffff:0:0/96`,
+ * IPv4-compatible `::/96`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`,
+ * 6to4 `2002::/16`, Teredo `2001::/32`) are judged by the embedded
+ * address. IPv6 outside global unicast `2000::/3` is refused.
  *
  * Fails closed: anything that is not a well-formed IP literal (including
  * a hostname, a zone-scoped address, or an octal-looking `0177.0.0.1`)
@@ -134,49 +153,96 @@ export function isBlockedIp(ip) {
   if (typeof ip !== "string") {
     throw new TypeError("net-guard: isBlockedIp expects a string");
   }
-  const v4 = parseIpv4(ip);
-  if (v4) return v4Blocked(v4ToUint(v4));
-  const v6 = parseIpv6(ip);
-  if (v6) return v6Blocked(v6);
-  return true;
+  const cls = classifyIp(ip);
+  return !(cls === "global" || (cls !== null && cls.startsWith("global via ")));
 }
 
-function v4Blocked(n) {
-  for (const [net, prefix] of V4_BLOCKED) {
-    const shift = 32 - prefix;
-    if (n >>> shift === net >>> shift) return true;
-  }
-  return false;
+function classifyV4([a, b, c, d]) {
+  if (a === 0) return "this-network";
+  if (a === 10) return "private";
+  if (a === 100 && b >= 64 && b < 128) return "shared-cgnat";
+  if (a === 127) return "loopback";
+  if (a === 169 && b === 254) return "link-local";
+  if (a === 172 && b >= 16 && b < 32) return "private";
+  if (a === 192 && b === 0 && c === 0) return "protocol-assignment";
+  if (a === 192 && b === 0 && c === 2) return "documentation";
+  // Deprecated 6to4 relay anycast (RFC 7526); IANA: not globally reachable.
+  if (a === 192 && b === 88 && c === 99) return "reserved";
+  if (a === 192 && b === 168) return "private";
+  if (a === 198 && (b === 18 || b === 19)) return "benchmarking";
+  if (a === 198 && b === 51 && c === 100) return "documentation";
+  if (a === 203 && b === 0 && c === 113) return "documentation";
+  if (a >= 224 && a <= 239) return "multicast";
+  if (a === 255 && b === 255 && c === 255 && d === 255) return "broadcast";
+  if (a >= 240) return "reserved";
+  return "global";
 }
 
-function v6Blocked(g) {
+function classifyV6(g) {
   const zeros = (from, to) => g.slice(from, to).every((x) => x === 0);
-  const embedded = (hi, lo) => v4Blocked(((hi << 16) >>> 0) + lo);
+  if (zeros(0, 8)) return "this-network";
+  if (zeros(0, 7) && g[7] === 1) return "loopback";
 
-  // ::/96: unspecified (::), loopback (::1) and IPv4-compatible
-  // (::a.b.c.d). `::` and `::1` land in 0.0.0.0/8 and are blocked.
-  if (zeros(0, 6)) return embedded(g[6], g[7]);
-  // ::ffff:0:0/96 IPv4-mapped.
-  if (zeros(0, 5) && g[5] === 0xffff) return embedded(g[6], g[7]);
-  // ::ffff:0:0:0/96 IPv4-translated (RFC 2765).
-  if (zeros(0, 4) && g[4] === 0xffff && g[5] === 0) return embedded(g[6], g[7]);
-  // 64:ff9b::/96 well-known NAT64 prefix.
-  if (g[0] === 0x64 && g[1] === 0xff9b && zeros(2, 6)) return embedded(g[6], g[7]);
-  // 64:ff9b:1::/48 local-use NAT64: can translate to anything.
-  if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return true;
-  // 2002::/16 6to4: the IPv4 address sits in groups 1-2.
-  if (g[0] === 0x2002) return embedded(g[1], g[2]);
-  // 2001::/23 IETF protocol assignments (Teredo 2001::/32, benchmarking,
-  // ORCHID).
-  if (g[0] === 0x2001 && g[1] < 0x200) return true;
-  // 2001:db8::/32 and 3fff::/20 documentation.
-  if (g[0] === 0x2001 && g[1] === 0xdb8) return true;
-  if (g[0] === 0x3fff && (g[1] & 0xf000) === 0) return true;
-  // Everything else outside 2000::/3 global unicast is reserved or local
-  // (100::/64 discard, fc00::/7 ULA incl. AWS IMDSv6 fd00:ec2::254,
-  // fe80::/10 link-local, fec0::/10 site-local, ff00::/8 multicast).
-  if ((g[0] & 0xe000) !== 0x2000) return true;
-  return false;
+  const embedded = embeddedV4(g);
+  if (embedded) return `${classifyV4(embedded.v4)} via ${embedded.via}`;
+
+  // Local-use NAT64 outside the /96 form: no single destination.
+  if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return "reserved";
+  // 100::/64 discard-only (RFC 6666), 100:0:0:1::/64 dummy (RFC 9780).
+  if (g[0] === 0x100 && g[1] === 0 && g[2] === 0 && (g[3] === 0 || g[3] === 1)) return "reserved";
+  if (g[0] === 0x2001 && g[1] < 0x200) return classify2001Slash23(g);
+  if (g[0] === 0x2001 && g[1] === 0xdb8) return "documentation";
+  if (g[0] === 0x3fff && g[1] < 0x1000) return "documentation";
+  if (g[0] === 0x5f00) return "reserved"; // SRv6 SIDs
+  if ((g[0] & 0xfe00) === 0xfc00) return "unique-local"; // incl. AWS IMDSv6 fd00:ec2::254
+  if ((g[0] & 0xffc0) === 0xfe80) return "link-local";
+  if ((g[0] & 0xffc0) === 0xfec0) return "site-local";
+  if ((g[0] & 0xff00) === 0xff00) return "multicast";
+  // Global unicast 2000::/3. Everything else is unassigned ("Reserved by
+  // IETF") and not routable: refuse it rather than call it global.
+  if ((g[0] & 0xe000) === 0x2000) return "global";
+  return "reserved";
+}
+
+// 2001::/23 IETF protocol assignments, apart from the ones IANA lists as
+// globally reachable. Teredo (2001::/32) is handled by embeddedV4 first.
+function classify2001Slash23(g) {
+  let reachable;
+  if (g[1] === 1) {
+    // 2001:1::1, ::2, ::3 (PCP, TURN, DNS-SD SRP anycast)
+    reachable = g.slice(2, 7).every((x) => x === 0) && g[7] >= 1 && g[7] <= 3;
+  } else if (g[1] === 3) {
+    reachable = true; // 2001:3::/32 AMT
+  } else if (g[1] === 4) {
+    reachable = g[2] === 0x112; // 2001:4:112::/48 AS112-v6
+  } else {
+    // 2001:20::/28 ORCHIDv2, 2001:30::/28 DRIP DETs
+    const top = g[1] & 0xfff0;
+    reachable = top === 0x20 || top === 0x30;
+  }
+  if (reachable) return "global";
+  if (g[1] === 2 && g[2] === 0) return "benchmarking";
+  return "protocol-assignment";
+}
+
+// The IPv4 destination an IPv6 address carries, if it is one of the
+// embedding forms. `::` and `::1` are handled before this is called.
+function embeddedV4(g) {
+  const zeros = (from, to) => g.slice(from, to).every((x) => x === 0);
+  const fromGroups = (hi, lo) => [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff];
+  const low = fromGroups(g[6], g[7]);
+  if (zeros(0, 5) && g[5] === 0xffff) return { via: "v4-mapped", v4: low };
+  if (zeros(0, 6)) return { via: "v4-compatible", v4: low };
+  if (g[0] === 0x64 && g[1] === 0xff9b && zeros(2, 6)) return { via: "nat64", v4: low };
+  if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1 && zeros(3, 6)) {
+    return { via: "nat64-local-use", v4: low };
+  }
+  if (g[0] === 0x2002) return { via: "6to4", v4: fromGroups(g[1], g[2]) };
+  // Teredo: the client's IPv4 address, stored inverted in the low 32 bits.
+  if (g[0] === 0x2001 && g[1] === 0) {
+    return { via: "teredo", v4: fromGroups(~g[6] & 0xffff, ~g[7] & 0xffff) };
+  }
+  return null;
 }
 
 // Strict dotted-quad: four decimal octets, no leading zeros.
@@ -191,10 +257,6 @@ function parseIpv4(s) {
     out.push(n);
   }
   return out;
-}
-
-function v4ToUint([a, b, c, d]) {
-  return ((a << 24) >>> 0) + (b << 16) + (c << 8) + d;
 }
 
 // RFC 4291 text form → eight 16-bit groups, or null. Zone IDs are refused.

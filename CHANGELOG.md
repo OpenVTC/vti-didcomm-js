@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **net-guard classifies addresses exactly as `affinidi-net-guard` 0.1.4.**
+  `isBlockedIp` (and so `assertSafeEndpoint` and `guardedLookup`) now
+  refuses the deprecated 6to4 relay anycast `192.88.99.0/24` and every IPv6
+  form embedding it (mapped, compatible, NAT64, 6to4, Teredo), the RFC 9780
+  dummy prefix `100:0:0:1::/64`, and IPv6 outside `2000::/3` (such as the
+  SIIT `::ffff:0:0:0/96`, which was judged by its embedded IPv4 address). It
+  now admits what the shared vectors call global and it refused: the
+  globally reachable assignments in `2001::/23` (`2001:1::1`-`3`, AMT
+  `2001:3::/32`, AS112-v6 `2001:4:112::/48`, ORCHIDv2, DRIP), and Teredo
+  and local-use NAT64 (`64:ff9b:1::/48`, `/96` form only) addresses whose
+  embedded IPv4 destination is public. Teredo is judged by its client
+  address, so Teredo to a private or loopback address stays blocked.
+
+### Added
+
+- `classifyIp` in `./net-guard`, returning the crate's class name (such as
+  `"reserved"` or `"loopback via 6to4"`), or `null` for a non-literal.
+- The shared conformance vectors (`test/fixtures/net-guard/egress-vectors.v1.json`,
+  a copy of the crate's) now run in `npm test`, together with a port of the
+  crate's table of every IANA special-purpose range.
+
 ### Changed
 
 - **Node 22.12 or later.** `engines.node` is now `>=22.12.0` (was `>=20.0.0`),
