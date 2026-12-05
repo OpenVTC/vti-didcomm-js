@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-05
+
 ### Fixed
 
 - **net-guard classifies addresses exactly as `affinidi-net-guard` 0.1.4.**
@@ -35,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Node 22.12 or later.** `engines.node` is now `>=22.12.0` (was `>=20.0.0`),
   matching `didwebvh-ts` 3.1, which already required it; CI runs on Node 22,
   so `npm ci` no longer warns `EBADENGINE`.
+- **`didwebvh-ts` 3.2** (from 3.1).
 
 ## [0.16.1] - 2026-11-17
 
