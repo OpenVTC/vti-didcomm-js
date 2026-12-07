@@ -283,6 +283,31 @@ const fetch = (url, init) => globalThis.fetch(url, { ...init, dispatcher });
 await authenticateToMediator({ ...args, fetch });
 ```
 
+## Post-quantum (opt-in)
+
+An Affinidi extension on top of DIDComm v2.1, matching
+`affinidi-messaging-didcomm` 0.17.1. A party opts in with an ML-KEM-768 key
+under `keyAgreement` (beside its X25519 key) **and**
+`didcomm/v2;env=pq-hybrid` in its DIDCommMessaging service's `accept`.
+Use the hybrid envelope only when the documents opt in, both for authcrypt and
+the recipient's for anoncrypt; otherwise pack as before.
+
+```js
+import { packPq, recipientPqKey, senderOptsIn } from "@openvtc/vti-didcomm-js/pq-hybrid";
+
+const pq = recipientPqKey(bobDoc, bobDid); // null → classical `pack`
+if (pq && senderOptsIn(aliceDoc, aliceDid)) {
+  jwe = await packPq({
+    message,
+    sender: { kid: aliceKid, privateJwk: aliceX25519 },
+    recipient: { kid: bobKid, publicJwk: bobX25519, pqKid: pq.pqKid, pqPublicKey: pq.pqPublicKey },
+  });
+}
+
+// Receiving: also pass the ML-KEM-768 secret key named by `recipientPqKid(jwe, kid)`.
+const opened = await unpack(jwe, { kid, privateJwk, pqSecretKey }, sender); // opened.postQuantum
+```
+
 ## Module map
 
 ```
@@ -302,7 +327,12 @@ src/
   a256cbc-hs512.js      AES-256-CBC + HMAC-SHA-512 AEAD (RFC 7518 §5.2)
   pack.js               authcrypt JWE
   anoncrypt.js          anoncrypt JWE
-  unpack.js             dual-mode unpack (authcrypt + anoncrypt)
+  unpack.js             dual-mode unpack (authcrypt + anoncrypt, classical
+                        and hybrid post-quantum)
+  ml-kem.js             ML-KEM-768 keys (@noble/post-quantum)
+  pq-hybrid.js          opt-in hybrid post-quantum envelope + DID document
+                        opt-in detection
+  jws-ml-dsa.js         ML-DSA-65 signed messages (JWS)
   did-key.js            did:key resolver
   did-webvh.js          did:webvh resolver (via didwebvh-ts)
   did-scid.js           did:scid:vh:1 resolver, src helpers, source book
@@ -335,7 +365,9 @@ example, did:webvh against real `didwebvh-rs` fixtures, did:webs against
 vectors recorded from `affinidi-did-webs` (its own test suite and generated
 mutation sweeps; `test/fixtures/did-webs/`), and
 cross-implementation round-trips through the Rust `affinidi-messaging-didcomm`
-unpack (`vti-didcomm-roundtrip-helper`) for both X25519 and P-256. Some
+unpack (`vti-didcomm-roundtrip-helper`) for both X25519 and P-256, and the
+post-quantum envelope and ML-DSA-65 JWS against vectors the Rust crate made
+(`test/fixtures/pq-didcomm/`) and, with `tools/pq-vectors` built, opened by it. Some
 tests reach live infra / the Rust helper and skip cleanly when
 unavailable.
 

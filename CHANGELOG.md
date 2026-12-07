@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-07
+
+### Added
+
+- **Opt-in hybrid post-quantum DIDComm**, a port of `affinidi-messaging-didcomm`
+  0.17.1 (affinidi-tdk-rs#1217). An Affinidi extension on top of DIDComm v2.1:
+  the classical envelopes from `pack` / `packAnoncrypt` are unchanged, and the
+  hybrid one is only for parties whose DID documents opt in.
+  - `packPq` (`./pq-hybrid`) packs hybrid authcrypt
+    (`ECDH-1PU+MLKEM768+A256KW`, given a sender) or anoncrypt
+    (`ECDH-ES+MLKEM768+A256KW`) for one recipient. The recipient entry also
+    carries `pq_kid` and `ek` (the 1088-byte ML-KEM-768 ciphertext). The KEK is
+    derived from the curve secret(s) *and* the ML-KEM secret (Concat KDF over
+    `Ze ‖ Zs ‖ K`, NIST SP 800-56C r2), with SHA-256 of the ciphertext bound in,
+    so breaking either half alone does not open the message. Sender
+    authentication stays the classical ECDH-1PU term.
+  - `unpack` opens hybrid envelopes when given the recipient's ML-KEM-768
+    secret key as `recipient.pqSecretKey` (optionally pinned with
+    `recipient.pqKid`), with the same sender binding as authcrypt, and refuses
+    them without it. Every result now carries `postQuantum`.
+    `recipientPqKid(jwe, kid)` names the ML-KEM key an envelope was made for.
+  - Opt-in detection: `recipientPqKey(doc, did)` returns the ML-KEM-768 key
+    only when the document lists one under `keyAgreement` **and** a
+    `DIDCommMessaging` service accepts `didcomm/v2;env=pq-hybrid` (in the
+    endpoint object, an endpoint array or the legacy service-level `accept`).
+    Authcrypt is hybrid only when both documents opt in (`senderOptsIn`);
+    anoncrypt needs only the recipient. Otherwise use the classical envelope.
+- **`./ml-kem`**: ML-KEM-768 (FIPS 203) keys: generation from a 64-byte seed,
+  the 2400-byte expanded secret key (with its embedded `H(ek)` checked),
+  encapsulate / decapsulate with every length checked first, and multikeys
+  `mlkem-768-pub` (0x120c) / `mlkem-768-priv` (0x1314, draft).
+- **`./jws-ml-dsa`**: ML-DSA-65 (FIPS 204) signed messages: `signMlDsa65` and
+  `verifyMlDsa65Bound`, which, like the Rust verifier, uses only the
+  signature whose `kid` is the one given and requires `alg: "ML-DSA-65"`.
+- Interop vectors (`test/fixtures/pq-didcomm/rust-vectors.json`) made by the
+  Rust crate, and `tools/pq-vectors`, which regenerates them and opens
+  JS-made messages with the Rust crate.
+
+### Changed
+
+- **New dependency: `@noble/post-quantum` 0.7.1** (pinned exactly), which
+  brings in `@noble/ciphers` 2.4.0.
+
 ## [0.17.0] - 2026-12-05
 
 ### Fixed
