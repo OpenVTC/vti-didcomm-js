@@ -1,0 +1,23 @@
+[package]
+name = "vti-didcomm-pq-vectors"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Test-only Rust helper for the post-quantum DIDComm interop tests. `gen` writes test/fixtures/pq-didcomm/rust-vectors.json; `open` opens a JS-made envelope or JWS with affinidi-messaging-didcomm. Fixed public test keys. Not for production."
+
+[workspace]
+
+[[bin]]
+name = "pq-didcomm-vectors"
+path = "src/main.rs"
+
+[dependencies]
+# The opt-in hybrid post-quantum envelope ships in affinidi-messaging-didcomm
+# 0.17.1 (affinidi-tdk-rs#1217). Until that is on crates.io, build against a
+# local checkout with a [patch.crates-io] table (see README.md).
+affinidi-messaging-didcomm = { version = "0.17.1", features = ["post-quantum"] }
+affinidi-crypto = { version = "0.5.1", features = ["jose", "ml-kem", "ml-dsa"] }
+affinidi-encoding = "0.2.1"
+base64ct = { version = "1", features = ["alloc"] }
+serde_json = "1"

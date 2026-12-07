@@ -9,6 +9,10 @@
 //   - "ECDH-ES+A256KW" (anoncrypt): no sender. No `skid`/`apu`, no
 //     SuppPrivInfo. `sender` is ignored and `senderKid`/`senderDid`
 //     are null.
+//   - "ECDH-1PU+MLKEM768+A256KW" / "ECDH-ES+MLKEM768+A256KW": the opt-in
+//     hybrid post-quantum envelope (see `pq-hybrid.js`). Needs the
+//     recipient's ML-KEM-768 secret key (`recipient.pqSecretKey`) as well;
+//     without it the message is refused. Sender binding is as above.
 //
 // ## Who sent it
 //
@@ -32,6 +36,7 @@ import * as b64u from "./base64url.js";
 import * as ecdh1pu from "./ecdh-1pu.js";
 import * as ecdhEs from "./ecdh-es.js";
 import * as jwk from "./jwk.js";
+import * as pqHybrid from "./pq-hybrid.js";
 import { scidIdentity } from "./did-scid.js";
 
 const ALG_AUTHCRYPT = "ECDH-1PU+A256KW";
@@ -89,11 +94,14 @@ export class SenderMismatchError extends Error {
  * Unpack an authcrypt or anoncrypt JWE.
  *
  * @param {string} jweJson - JWE as a JSON string
- * @param {Object} recipient - `{ kid, privateJwk }`
+ * @param {Object} recipient - `{ kid, privateJwk, pqSecretKey? }`.
+ *   `pqSecretKey` (the 2400-byte ML-KEM-768 secret key, or its 64-byte
+ *   seed) is needed only for a hybrid post-quantum envelope; the key to use
+ *   is the one named by the entry's `pq_kid` (see `recipientPqKid`).
  * @param {Object} [sender] - `{ publicJwk }` — the sender's X25519
  *   public key, required for authcrypt (ECDH-1PU), ignored for
  *   anoncrypt (ECDH-ES).
- * @returns {Promise<{ message: Object, senderKid: string|null, senderDid: string|null, authenticated: boolean, legacyKekUsed: boolean }>}
+ * @returns {Promise<{ message: Object, senderKid: string|null, senderDid: string|null, authenticated: boolean, legacyKekUsed: boolean, postQuantum: boolean }>}
  *   `senderKid` is the authenticated sender key id (`skid`) and
  *   `senderDid` its identity (`identityOfKid`: a did:scid without its
  *   `src`); both are null for anoncrypt. `message.from` is
@@ -101,7 +109,8 @@ export class SenderMismatchError extends Error {
  *   for authcrypt it has been checked equal to `senderDid`, for anoncrypt
  *   it is unauthenticated. `legacyKekUsed` is true when an authcrypt
  *   message only decrypted under the pre-0.5 (unprefixed cc_tag) KEK — a
- *   migration signal that the sender hasn't upgraded yet.
+ *   migration signal that the sender hasn't upgraded yet. `postQuantum` is
+ *   true for a hybrid post-quantum envelope.
  * @throws {SenderMismatchError} for authcrypt whose `from` is not the DID
  *   of `skid` (`code: "E_SENDER_MISMATCH"`).
  */
@@ -131,8 +140,9 @@ export async function unpack(jweJson, recipient, sender) {
     throw new Error(`unpack: protected header not JSON: ${e.message}`);
   }
 
-  const isAuthcrypt = header.alg === ALG_AUTHCRYPT;
-  const isAnoncrypt = header.alg === ALG_ANONCRYPT;
+  const postQuantum = pqHybrid.isPostQuantumAlg(header.alg);
+  const isAuthcrypt = header.alg === ALG_AUTHCRYPT || header.alg === pqHybrid.ALG_AUTHCRYPT_PQ;
+  const isAnoncrypt = header.alg === ALG_ANONCRYPT || header.alg === pqHybrid.ALG_ANONCRYPT_PQ;
   if (!isAuthcrypt && !isAnoncrypt) {
     throw new Error(
       `unpack: unsupported alg ${JSON.stringify(header.alg)}; expected ${ALG_AUTHCRYPT} or ${ALG_ANONCRYPT}`,
@@ -208,6 +218,23 @@ export async function unpack(jweJson, recipient, sender) {
         `unpack: sender key curve (${jwk.curveOf(sender.publicJwk)}) does not match epk curve (${crv})`,
       );
     }
+  }
+
+  if (postQuantum) {
+    cek = await unwrapPq({
+      header,
+      entry: recipientEntry,
+      recipient,
+      crv,
+      recipientPriv,
+      ephemeralPublic,
+      senderPublic: isAuthcrypt ? jwk.rawPublic(sender.publicJwk) : undefined,
+      apuBytes,
+      apvBytes,
+      tag,
+      encryptedKey,
+    });
+  } else if (isAuthcrypt) {
     const kekArgs = {
       recipientPrivate: recipientPriv,
       ephemeralPublic,
@@ -304,7 +331,77 @@ export async function unpack(jweJson, recipient, sender) {
     senderDid,
     authenticated: isAuthcrypt,
     legacyKekUsed,
+    postQuantum,
   };
+}
+
+/**
+ * The ML-KEM-768 key id a hybrid post-quantum JWE names for `recipientKid`
+ * (its recipient entry's `pq_kid`), or null for a classical JWE or an entry
+ * without one. Look up exactly this key and pass it to `unpack` as
+ * `recipient.pqSecretKey`.
+ *
+ * @param {string} jweJson
+ * @param {string} recipientKid
+ * @returns {string|null}
+ */
+export function recipientPqKid(jweJson, recipientKid) {
+  const jwe = JSON.parse(jweJson);
+  assertJweShape(jwe);
+  const header = JSON.parse(new TextDecoder().decode(b64u.decode(jwe.protected)));
+  if (!pqHybrid.isPostQuantumAlg(header.alg)) return null;
+  const entry = jwe.recipients.find((r) => r?.header?.kid === recipientKid);
+  const pqKid = entry?.header?.pq_kid;
+  return typeof pqKid === "string" && pqKid.length > 0 ? pqKid : null;
+}
+
+/** Unwrap the CEK of a hybrid post-quantum recipient entry. */
+async function unwrapPq({
+  header,
+  entry,
+  recipient,
+  crv,
+  recipientPriv,
+  ephemeralPublic,
+  senderPublic,
+  apuBytes,
+  apvBytes,
+  tag,
+  encryptedKey,
+}) {
+  if (!recipient.pqSecretKey) {
+    throw new Error("unpack: post-quantum envelope: the recipient's ML-KEM-768 key (recipient.pqSecretKey) is required");
+  }
+  const ek = entry.header.ek;
+  if (typeof ek !== "string" || ek.length === 0) {
+    throw new Error("unpack: post-quantum recipient entry has no `ek`");
+  }
+  const pqKid = entry.header.pq_kid;
+  if (typeof pqKid !== "string" || pqKid.length === 0) {
+    throw new Error("unpack: post-quantum recipient entry has no `pq_kid`");
+  }
+  if (recipient.pqKid !== undefined && recipient.pqKid !== pqKid) {
+    throw new Error(
+      `unpack: post-quantum entry names ML-KEM key ${JSON.stringify(pqKid)}, not ${JSON.stringify(recipient.pqKid)}`,
+    );
+  }
+  const kek = await pqHybrid.recipientKek({
+    alg: header.alg,
+    crv,
+    recipientPrivate: recipientPriv,
+    ephemeralPublic,
+    senderPublic,
+    pqSecretKey: recipient.pqSecretKey,
+    mlkemCt: b64u.decode(ek),
+    apu: apuBytes,
+    apv: apvBytes,
+    tag,
+  });
+  try {
+    return await aes.unwrapKey(kek, encryptedKey);
+  } finally {
+    kek.fill(0);
+  }
 }
 
 /**
