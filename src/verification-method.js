@@ -10,16 +10,25 @@
 //
 //   - `publicKeyMultibase` (multicodec multikey) — did:key, did:peer,
 //     did:webvh, did:scid. Types `Multikey`, `Ed25519VerificationKey2020`,
-//     `X25519KeyAgreementKey2020`, `X25519KeyAgreementKey2019`.
+//     `X25519KeyAgreementKey2020`, `X25519KeyAgreementKey2019`. A `Multikey`
+//     may also hold an ML-DSA-44 / -65 / -87 verifying key (FIPS 204;
+//     `mldsa-44-pub` 0x1210, `mldsa-65-pub` 0x1211, `mldsa-87-pub` 0x1212).
 //   - `publicKeyJwk` — did:webs (`JsonWebKey`, ids `<did>#<CESR key>`), and
 //     `JsonWebKey2020`. Read through `jwk.js`: OKP Ed25519 / X25519 and EC
-//     P-256.
+//     P-256; and here, an RFC 9964 `AKP` key whose `alg` is `ML-DSA-44`,
+//     `ML-DSA-65` or `ML-DSA-87`, carried in `pub`.
+//
+// An ML-DSA key is returned with `crv` set to its parameter set's JOSE name
+// (`ML-DSA-65`), `publicKey` the raw FIPS 204 verifying key (1312 / 1952 /
+// 2592 bytes) and, from `selectKey`, `publicJwk` its `AKP` JWK. It is a
+// signature key only: nothing here derives a key-agreement key from it.
 //
 // Anything else fails closed: an unknown `type`, a type whose encoding the
 // method does not carry (a `JsonWebKey` with only `publicKeyMultibase`), both
 // encodings at once, a curve this library has no primitive for (secp256k1,
-// P-384), a curve that contradicts the type, a JWK carrying private material,
-// or a method marked `revoked`.
+// P-384), a curve that contradicts the type, a JWK carrying private material
+// (`d`, or an `AKP` key's `priv`), an `AKP` key of another algorithm or whose
+// `pub` is not its parameter set's length, or a method marked `revoked`.
 //
 // A key is chosen by its verification relationship (`keyAgreement`,
 // `authentication`, `assertionMethod`, …), never as "the first key of the
@@ -36,12 +45,24 @@
 import * as multibase from "./multibase.js";
 import * as jwk from "./jwk.js";
 import * as p256 from "./p256.js";
+import * as b64u from "./base64url.js";
 import { sameReference } from "./did-scid.js";
 
 /** Curves this library has a primitive for. */
 export const ED25519 = "Ed25519";
 export const X25519 = "X25519";
 export const P256 = "P-256";
+/** ML-DSA parameter sets (FIPS 204), by their JOSE names (RFC 9964). */
+export const ML_DSA_44 = "ML-DSA-44";
+export const ML_DSA_65 = "ML-DSA-65";
+export const ML_DSA_87 = "ML-DSA-87";
+
+/** Verifying-key length of each ML-DSA parameter set (FIPS 204 Table 2). */
+const ML_DSA_PUBLIC_KEY_LEN = new Map([
+  [ML_DSA_44, 1312],
+  [ML_DSA_65, 1952],
+  [ML_DSA_87, 2592],
+]);
 
 /** Verification method types that carry `publicKeyMultibase`, and the curve each pins (null: any). */
 const MULTIKEY_TYPES = new Map([
@@ -58,16 +79,29 @@ const CODECS = [
   [multibase.MULTICODEC.ED25519_PUB, ED25519],
   [multibase.MULTICODEC.X25519_PUB, X25519],
   [multibase.MULTICODEC.P256_PUB, P256],
+  [multibase.MULTICODEC.MLDSA44_PUB, ML_DSA_44],
+  [multibase.MULTICODEC.MLDSA65_PUB, ML_DSA_65],
+  [multibase.MULTICODEC.MLDSA87_PUB, ML_DSA_87],
 ];
+
+/**
+ * Whether `crv` names an ML-DSA parameter set.
+ *
+ * @param {unknown} crv
+ * @returns {crv is "ML-DSA-44"|"ML-DSA-65"|"ML-DSA-87"}
+ */
+export function isMlDsa(crv) {
+  return typeof crv === "string" && ML_DSA_PUBLIC_KEY_LEN.has(crv);
+}
 
 /**
  * The public key a verification method carries.
  *
  * @param {Object} vm - a verification method object.
- * @returns {{ crv: "Ed25519"|"X25519"|"P-256", publicKey: Uint8Array }}
- *   `publicKey` is 32 raw bytes for Ed25519 / X25519 and the 65-byte
+ * @returns {{ crv: "Ed25519"|"X25519"|"P-256"|"ML-DSA-44"|"ML-DSA-65"|"ML-DSA-87", publicKey: Uint8Array }}
+ *   `publicKey` is 32 raw bytes for Ed25519 / X25519, the 65-byte
  *   uncompressed SEC1 point for P-256 — the form `key-agreement.js` and
- *   `jwk.publicJwk` take.
+ *   `jwk.publicJwk` take — and the raw FIPS 204 verifying key for ML-DSA.
  * @throws {Error} on anything it cannot read unambiguously (see the module
  *   documentation).
  */
@@ -124,7 +158,8 @@ export function publicKeyOf(vm) {
  *   library supports).
  * @param {string} [options.label] - prefix for error messages, in place of
  *   `verification-method`.
- * @returns {{ kid: string, crv: "Ed25519"|"X25519"|"P-256", publicKey: Uint8Array, publicJwk: Object }}
+ * @returns {{ kid: string, crv: "Ed25519"|"X25519"|"P-256"|"ML-DSA-44"|"ML-DSA-65"|"ML-DSA-87", publicKey: Uint8Array, publicJwk: Object }}
+ *   `publicJwk` is an `AKP` JWK (`kty`, `alg`, `pub`) for an ML-DSA key.
  * @throws {Error} when no entry qualifies.
  */
 export function selectKey(didDocument, did, relationship, { kid, curves, label } = {}) {
@@ -177,7 +212,7 @@ function select(didDocument, did, relationship, { kid, curves }) {
       kid: kid ?? id,
       crv: key.crv,
       publicKey: key.publicKey,
-      publicJwk: jwk.publicJwk(key.crv, key.publicKey),
+      publicJwk: publicJwkOf(key.crv, key.publicKey),
     };
   }
   if (kid) throw new Error(`verification-method: ${did} lists no ${relationship} key ${kid}`);
@@ -217,6 +252,7 @@ function fromMultikey(value, label) {
     throw new Error(`verification-method: ${label} uses unsupported multicodec 0x${hex}`);
   }
   const crv = match[1];
+  if (isMlDsa(crv)) return { crv, publicKey: mlDsaKey(crv, key, label) };
   if (crv === P256) {
     if (key.length !== 33 && key.length !== 65) {
       throw new Error(`verification-method: ${label} P-256 key must be a 33- or 65-byte SEC1 point`);
@@ -233,8 +269,28 @@ function fromJwk(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error(`verification-method: ${label} publicKeyJwk must be an object`);
   }
-  if (value.d !== undefined) {
+  if (value.d !== undefined || value.priv !== undefined) {
     throw new Error(`verification-method: ${label} publicKeyJwk carries private key material`);
+  }
+  if (value.kty === "AKP") {
+    // RFC 9964 §5: an AKP key names its one algorithm in `alg`.
+    const alg = value.alg;
+    if (!isMlDsa(alg)) {
+      throw new Error(
+        `verification-method: ${label} publicKeyJwk is an AKP key with alg ${JSON.stringify(alg)} ` +
+          `(ML-DSA-44, ML-DSA-65 and ML-DSA-87 are read)`,
+      );
+    }
+    if (typeof value.pub !== "string") {
+      throw new Error(`verification-method: ${label} publicKeyJwk AKP 'pub' must be a string`);
+    }
+    let pub;
+    try {
+      pub = b64u.decode(value.pub);
+    } catch (e) {
+      throw new Error(`verification-method: ${label} publicKeyJwk AKP 'pub' is not base64url: ${e.message}`);
+    }
+    return { crv: alg, publicKey: mlDsaKey(alg, pub, label) };
   }
   let crv;
   let publicKey;
@@ -245,4 +301,16 @@ function fromJwk(value, label) {
     throw new Error(`verification-method: ${label} publicKeyJwk: ${e.message}`);
   }
   return { crv, publicKey };
+}
+
+function mlDsaKey(crv, key, label) {
+  const want = ML_DSA_PUBLIC_KEY_LEN.get(crv);
+  if (key.length !== want) {
+    throw new Error(`verification-method: ${label} ${crv} key must be ${want} bytes, got ${key.length}`);
+  }
+  return key;
+}
+
+function publicJwkOf(crv, publicKey) {
+  return isMlDsa(crv) ? { kty: "AKP", alg: crv, pub: b64u.encode(publicKey) } : jwk.publicJwk(crv, publicKey);
 }

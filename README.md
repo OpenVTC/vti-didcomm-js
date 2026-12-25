@@ -270,6 +270,17 @@ const { kid, x25519Pub } = x25519KeyAgreement(didDocument, did);  // the X25519 
 const signer = selectKey(didDocument, did, "assertionMethod");    // { kid, crv, publicKey, publicJwk }
 ```
 
+It also reads ML-DSA-44 / -65 / -87 verifying keys (FIPS 204), published as a
+`Multikey` (`mldsa-44-pub` 0x1210, `mldsa-65-pub` 0x1211, `mldsa-87-pub`
+0x1212) or as an RFC 9964 `AKP` JWK. Such a key comes back with `crv`
+`"ML-DSA-65"` (and so on), the raw verifying key, and an `AKP` `publicJwk`, so
+a verifier of a post-quantum Data Integrity proof (`mldsa65-jcs-2024`) reads
+it the same way as an Ed25519 one:
+
+```js
+const pq = selectKey(didDocument, did, "authentication", { kid, curves: ["ML-DSA-65"] });
+```
+
 Browsers expose no DNS API, so a public name that resolves to a private
 address passes the URL check there; `allowHosts` is the strong control. In
 Node, `guardedLookup` also filters resolved addresses at connect time:
@@ -316,7 +327,7 @@ src/
   multibase.js          base58btc + multicodec varints
   jwk.js                JWK ↔ raw bytes (OKP X25519/Ed25519, EC P-256)
   verification-method.js  DID document keys by relationship (publicKeyJwk,
-                        publicKeyMultibase)
+                        publicKeyMultibase; Ed25519, X25519, P-256, ML-DSA)
   concat-kdf.js         NIST SP 800-56A Concat KDF (JOSE OtherInfo)
   x25519.js             X25519 key agreement (@noble/curves)
   p256.js               P-256 key agreement (@noble/curves)

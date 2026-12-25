@@ -25,6 +25,12 @@ export const MULTICODEC = Object.freeze({
   X25519_PUB: new Uint8Array([0xec, 0x01]),
   P256_PUB: new Uint8Array([0x80, 0x24]),
   SECP256K1_PUB: new Uint8Array([0xe7, 0x01]),
+  // FIPS 204 verifying keys: `mldsa-44-pub` 0x1210, `mldsa-65-pub` 0x1211,
+  // `mldsa-87-pub` 0x1212 — as VTI's `vta-sdk` `KeyType::multicodec_public`
+  // writes them.
+  MLDSA44_PUB: new Uint8Array([0x90, 0x24]),
+  MLDSA65_PUB: new Uint8Array([0x91, 0x24]),
+  MLDSA87_PUB: new Uint8Array([0x92, 0x24]),
 });
 
 /**
@@ -131,7 +137,7 @@ export function decodeMultikey(s) {
   }
   const raw = base58btcDecode(s.slice(1));
   // Read the unsigned varint at the start. We only care about the
-  // 2-byte forms we use (0xed01, 0xec01, 0x8024); a general reader
+  // 2-byte forms we use (0xed01, 0xec01, 0x8024, 0x9024–0x9224); a general reader
   // would loop while the high bit is set.
   let codecLen = 0;
   for (let i = 0; i < raw.length; i++) {

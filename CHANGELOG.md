@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-25
+
+### Added
+
+- **`./verification-method` reads ML-DSA-44 / -65 / -87 verifying keys**
+  (FIPS 204), so a verifier can check the `mldsa{44,65,87}-jcs-2024` proof a
+  hybrid VTA adds to its replies (VTI PR #3508, VTI-KEY-103 / VTI-KEY-222).
+  Both encodings: a `Multikey` whose `publicKeyMultibase` carries the
+  `mldsa-44-pub` (0x1210), `mldsa-65-pub` (0x1211) or `mldsa-87-pub` (0x1212)
+  multicodec — the values VTI's `vta-sdk` `KeyType::multicodec_public` writes —
+  and an RFC 9964 `AKP` JWK (`alg` `ML-DSA-44` / `-65` / `-87`, key in `pub`).
+  The key comes back with `crv` its parameter set's JOSE name, `publicKey` the
+  raw verifying key (1312 / 1952 / 2592 bytes, each checked), and from
+  `selectKey` an `AKP` `publicJwk`. Refused: a key of another set's length, an
+  `AKP` key of another `alg` or carrying `priv`, and an ML-DSA key under a type
+  that pins another curve. New exports `ML_DSA_44`, `ML_DSA_65`, `ML_DSA_87`,
+  `isMlDsa`, and `MULTICODEC.MLDSA{44,65,87}_PUB` in `./multibase`.
+- Vectors made by VTI's `vta-signing` (`test/fixtures/ml-dsa-keys/`), checked
+  against keys regenerated from their seeds.
+
+### Changed
+
+- `publicKeyOf` / `selectKey` can now return an ML-DSA `crv`. A `selectKey`
+  without `curves` used to pass over an ML-DSA method as unreadable and may
+  now return it; callers that want a particular curve should say so in
+  `curves`, as every caller in this library already does.
+
 ## [0.18.0] - 2026-12-07
 
 ### Added
