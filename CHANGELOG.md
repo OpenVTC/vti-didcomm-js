@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`@noble/post-quantum` 0.7.1 → 0.8.0** (pinned exactly), the version the
+  rest of the VTI workspace pins; it takes `@noble/curves` / `@noble/hashes`
+  2.5.0 and no longer `@noble/ciphers`. A consumer that also pins 0.8.0 (the
+  browser wallet, to verify ML-DSA proofs) then installs one copy. The ML-KEM
+  and ML-DSA-65 interop tests against the Rust vectors pass unchanged.
 - `publicKeyOf` / `selectKey` can now return an ML-DSA `crv`. A `selectKey`
   without `curves` used to pass over an ML-DSA method as unreadable and may
   now return it; callers that want a particular curve should say so in
