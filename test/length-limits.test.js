@@ -68,13 +68,13 @@ const listing = (...methods) => ({ id: DID, verificationMethod: [...new Set(meth
 const others = (n, text) => Array.from({ length: n }, (_, i) => method(`${DID}#other-${i}`, text));
 const ED25519 = encodeMultikey(MULTICODEC.ED25519_PUB, new Uint8Array(32).fill(7));
 
-test("a key that is listed more than once is read once", () => {
-  const [long] = others(1, encodeMultikey(MULTICODEC.MLDSA87_PUB, new Uint8Array(2592).fill(255)));
-  const start = performance.now();
-  const doc = listing(...Array(20_000).fill(long), x25519, pq);
-  assert.equal(x25519Of(doc), x25519.id);
-  assert.equal(selectPqKey(doc, DID).pqKid, pq.id);
-  assert.ok(performance.now() - start < 2_000);
+test("an entry that is listed twice counts twice", () => {
+  const [short] = others(1, ED25519);
+  const again = (n, m) => listing(...Array(n).fill(m), x25519, pq);
+  assert.equal(x25519Of(again(62, short)), x25519.id);
+  assert.throws(() => x25519Of(again(63, short)), /more than 64/);
+  assert.equal(selectPqKey(again(7, pq), DID).pqKid, pq.id);
+  assert.throws(() => selectPqKey(again(8, pq), DID), /more than 8/);
 });
 
 test("a relationship is searched up to 64 keys", () => {
