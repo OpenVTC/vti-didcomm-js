@@ -69,6 +69,9 @@ export function base58btcEncode(bytes) {
  */
 export const MAX_BASE58_LEN = 8192;
 
+/** Longest multikey read. An ML-DSA-87 key, the longest in use, has 3,544 characters. */
+export const MAX_MULTIKEY_LEN = 4096;
+
 /**
  * Base58btc decode a string back to bytes.
  *
@@ -144,6 +147,9 @@ export function encodeMultikey(multicodecVarint, keyBytes) {
 export function decodeMultikey(s) {
   if (typeof s !== "string" || !s.startsWith("z")) {
     throw new Error("multikey: must be base58btc multibase (starts with 'z')");
+  }
+  if (s.length > MAX_MULTIKEY_LEN) {
+    throw new Error(`multikey: ${s.length} characters, more than the ${MAX_MULTIKEY_LEN} accepted`);
   }
   const raw = base58btcDecode(s.slice(1));
   // Read the unsigned varint at the start. We only care about the

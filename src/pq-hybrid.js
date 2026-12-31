@@ -36,8 +36,8 @@ import * as jwk from "./jwk.js";
 import * as keyAgreement from "./key-agreement.js";
 import * as mlKem from "./ml-kem.js";
 import * as multibase from "./multibase.js";
-import { sameReference, scidIdentity, scidSrc, withScidSrc } from "./did-scid.js";
-import { MAX_ENTRIES_READ } from "./verification-method.js";
+import { scidIdentity, scidSrc, withScidSrc } from "./did-scid.js";
+import { listedKeys } from "./verification-method.js";
 
 export const ALG_AUTHCRYPT_PQ = "ECDH-1PU+MLKEM768+A256KW";
 export const ALG_ANONCRYPT_PQ = "ECDH-ES+MLKEM768+A256KW";
@@ -255,7 +255,8 @@ export function advertisesPqHybrid(didDocument) {
 
 /**
  * The first `keyAgreement` key of `didDocument`, in document order, that is
- * a valid ML-KEM-768 public key. Undecodable entries are skipped.
+ * a valid ML-KEM-768 public key. Undecodable entries are skipped. Throws
+ * when the document lists more keys than `listedKeys` reads.
  *
  * @param {Object} didDocument
  * @param {string} did - the DID the document was resolved for; the base of
@@ -263,18 +264,8 @@ export function advertisesPqHybrid(didDocument) {
  * @returns {{ pqKid: string, pqPublicKey: Uint8Array } | null}
  */
 export function selectPqKey(didDocument, did) {
-  const entries = Array.isArray(didDocument?.keyAgreement) ? didDocument.keyAgreement : [];
-  const methods = Array.isArray(didDocument?.verificationMethod) ? didDocument.verificationMethod : [];
-  const abs = (id) => (typeof id === "string" && id.startsWith("#") ? `${did}${id}` : id);
-  // An entry listed twice is read once.
-  const distinct = new Set(entries);
-  if (distinct.size > MAX_ENTRIES_READ) {
-    throw new Error(`pq-hybrid: ${did} lists more than ${MAX_ENTRIES_READ} keyAgreement keys`);
-  }
-  for (const entry of distinct) {
-    const id = abs(typeof entry === "string" ? entry : entry?.id);
+  for (const { id, vm } of listedKeys(didDocument, did, "keyAgreement")) {
     if (typeof id !== "string") continue;
-    const vm = typeof entry === "string" ? methods.find((v) => sameReference(abs(v?.id), id)) : entry;
     if (!isObject(vm) || typeof vm.publicKeyMultibase !== "string") continue;
     if (vm.revoked !== undefined && vm.revoked !== null) continue;
     try {

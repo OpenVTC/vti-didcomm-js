@@ -6,8 +6,8 @@ import * as didKey from "../src/did-key.js";
 import * as didPeer from "../src/did-peer.js";
 import * as mlKem from "../src/ml-kem.js";
 import { selectPqKey } from "../src/pq-hybrid.js";
-import { MAX_ENTRIES_READ, X25519, publicKeyOf, selectKey } from "../src/verification-method.js";
-import { MAX_BASE58_LEN, MULTICODEC, base58btcDecode, base58btcEncode, encodeMultikey } from "../src/multibase.js";
+import { X25519, publicKeyOf, selectKey } from "../src/verification-method.js";
+import { MAX_BASE58_LEN, MAX_MULTIKEY_LEN, MULTICODEC, base58btcDecode, base58btcEncode, decodeMultikey, encodeMultikey } from "../src/multibase.js";
 
 const DID = "did:web:a.example";
 const method = (id, publicKeyMultibase) => ({ id, type: "Multikey", controller: DID, publicKeyMultibase });
@@ -54,25 +54,46 @@ test("a long value is refused at once, wherever one is read", () => {
   assert.ok(performance.now() - start < 200);
 });
 
-test("each listed key is read once, up to MAX_ENTRIES_READ", () => {
-  const x25519 = method(`${DID}#good`, encodeMultikey(MULTICODEC.X25519_PUB, new Uint8Array(32).fill(9)));
-  const { publicKey } = mlKem.generateKeyPair();
-  const pq = method(`${DID}#pq`, mlKem.publicKeyMultibase(publicKey));
-  const other = (i) => method(`${DID}#other-${i}`, encodeMultikey(MULTICODEC.MLDSA87_PUB, new Uint8Array(2592).fill(255)));
-  const others = Array.from({ length: MAX_ENTRIES_READ }, (_, i) => other(i));
-  const doc = (...ids) => ({ id: DID, verificationMethod: [x25519, pq, ...others], keyAgreement: ids.map((i) => `${DID}#${i}`) });
-  const options = { curves: [X25519] };
+test("a multikey is read up to MAX_MULTIKEY_LEN characters", () => {
+  assert.throws(() => decodeMultikey("z".repeat(MAX_MULTIKEY_LEN + 1)), /more than the 4096 accepted/);
+  assert.doesNotThrow(() => decodeMultikey("z".repeat(MAX_MULTIKEY_LEN)));
+});
 
+const x25519 = method(`${DID}#good`, encodeMultikey(MULTICODEC.X25519_PUB, new Uint8Array(32).fill(9)));
+const pq = method(`${DID}#pq`, mlKem.publicKeyMultibase(mlKem.generateKeyPair().publicKey));
+const options = { curves: [X25519] };
+const x25519Of = (doc, more) => selectKey(doc, DID, "keyAgreement", { ...options, ...more }).kid;
+/** A document with these keys, listed in this order. */
+const listing = (...methods) => ({ id: DID, verificationMethod: [...new Set(methods)], keyAgreement: methods.map((m) => m.id) });
+const others = (n, text) => Array.from({ length: n }, (_, i) => method(`${DID}#other-${i}`, text));
+const ED25519 = encodeMultikey(MULTICODEC.ED25519_PUB, new Uint8Array(32).fill(7));
+
+test("a key that is listed more than once is read once", () => {
+  const [long] = others(1, encodeMultikey(MULTICODEC.MLDSA87_PUB, new Uint8Array(2592).fill(255)));
   const start = performance.now();
-  const repeated = Array(20_000).fill("other-0");
-  assert.equal(selectKey(doc(...repeated, "good"), DID, "keyAgreement", options).kid, x25519.id);
-  assert.equal(selectPqKey(doc(...repeated, "pq"), DID).pqKid, pq.id);
+  const doc = listing(...Array(20_000).fill(long), x25519, pq);
+  assert.equal(x25519Of(doc), x25519.id);
+  assert.equal(selectPqKey(doc, DID).pqKid, pq.id);
   assert.ok(performance.now() - start < 2_000);
+});
 
-  const ids = others.map((_, i) => `other-${i}`);
-  assert.equal(selectKey(doc(...ids.slice(1), "good"), DID, "keyAgreement", options).kid, x25519.id);
-  assert.throws(() => selectKey(doc(...ids, "good"), DID, "keyAgreement", options), /the first 64 keyAgreement entries/);
-  assert.equal(selectKey(doc(...ids, "good"), DID, "keyAgreement", { ...options, kid: x25519.id }).kid, x25519.id, "a named key");
-  assert.equal(selectPqKey(doc(...ids.slice(1), "pq"), DID).pqKid, pq.id);
-  assert.throws(() => selectPqKey(doc(...ids, "pq"), DID), /more than 64/);
+test("a relationship is searched up to 64 keys", () => {
+  const most = listing(...others(62, ED25519), x25519, pq);
+  assert.equal(x25519Of(most), x25519.id);
+  assert.equal(selectPqKey(most, DID).pqKid, pq.id);
+  const more = listing(...others(63, ED25519), x25519, pq);
+  assert.throws(() => x25519Of(more), /more than 64 keyAgreement keys/);
+  assert.throws(() => selectPqKey(more, DID), /more than 64 keyAgreement keys/);
+  assert.equal(x25519Of(more, { kid: x25519.id }), x25519.id, "a named key");
+});
+
+test("up to 8 of them may be long", () => {
+  const most = listing(...others(7, "z".repeat(201)), x25519, pq);
+  assert.equal(x25519Of(most), x25519.id);
+  assert.equal(selectPqKey(most, DID).pqKid, pq.id);
+  const more = listing(...others(8, "z".repeat(201)), x25519, pq);
+  assert.throws(() => x25519Of(more), /more than 8 keyAgreement keys of over 200 characters/);
+  assert.throws(() => selectPqKey(more, DID), /more than 8 keyAgreement keys of over 200 characters/);
+  assert.equal(x25519Of(more, { kid: x25519.id }), x25519.id, "a named key");
+  assert.equal(x25519Of(listing(...others(62, "z".repeat(200)), x25519, pq)), x25519.id);
 });
