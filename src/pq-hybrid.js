@@ -37,6 +37,7 @@ import * as keyAgreement from "./key-agreement.js";
 import * as mlKem from "./ml-kem.js";
 import * as multibase from "./multibase.js";
 import { sameReference, scidIdentity, scidSrc, withScidSrc } from "./did-scid.js";
+import { MAX_ENTRIES_READ } from "./verification-method.js";
 
 export const ALG_AUTHCRYPT_PQ = "ECDH-1PU+MLKEM768+A256KW";
 export const ALG_ANONCRYPT_PQ = "ECDH-ES+MLKEM768+A256KW";
@@ -265,7 +266,12 @@ export function selectPqKey(didDocument, did) {
   const entries = Array.isArray(didDocument?.keyAgreement) ? didDocument.keyAgreement : [];
   const methods = Array.isArray(didDocument?.verificationMethod) ? didDocument.verificationMethod : [];
   const abs = (id) => (typeof id === "string" && id.startsWith("#") ? `${did}${id}` : id);
-  for (const entry of entries) {
+  // An entry listed twice is read once.
+  const distinct = new Set(entries);
+  if (distinct.size > MAX_ENTRIES_READ) {
+    throw new Error(`pq-hybrid: ${did} lists more than ${MAX_ENTRIES_READ} keyAgreement keys`);
+  }
+  for (const entry of distinct) {
     const id = abs(typeof entry === "string" ? entry : entry?.id);
     if (typeof id !== "string") continue;
     const vm = typeof entry === "string" ? methods.find((v) => sameReference(abs(v?.id), id)) : entry;

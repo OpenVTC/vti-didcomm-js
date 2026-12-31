@@ -175,6 +175,9 @@ export function selectKey(didDocument, did, relationship, { kid, curves, label }
 
 const PREFIX = "verification-method: ";
 
+/** Entries of one relationship read in search of a key. An entry listed twice counts once. */
+export const MAX_ENTRIES_READ = 32;
+
 function select(didDocument, did, relationship, { kid, curves }) {
   if (!didDocument || typeof didDocument !== "object") {
     throw new TypeError(`verification-method: no DID document for ${did}`);
@@ -187,7 +190,11 @@ function select(didDocument, did, relationship, { kid, curves }) {
   const methods = Array.isArray(didDocument.verificationMethod) ? didDocument.verificationMethod : [];
   const abs = (id) => (typeof id === "string" && id.startsWith("#") ? `${did}${id}` : id);
   const reasons = [];
-  for (const entry of entries) {
+  for (const entry of new Set(entries)) {
+    // Each entry in `reasons` was read and did not fit.
+    if (reasons.length >= MAX_ENTRIES_READ) {
+      throw new Error(`verification-method: the first ${MAX_ENTRIES_READ} ${relationship} entries of ${did} have no usable key`);
+    }
     const id = abs(typeof entry === "string" ? entry : entry?.id);
     if (typeof id !== "string") {
       reasons.push("an entry without an id");
