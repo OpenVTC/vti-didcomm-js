@@ -176,7 +176,7 @@ export function selectKey(didDocument, did, relationship, { kid, curves, label }
 const PREFIX = "verification-method: ";
 
 /** Entries of one relationship read in search of a key. An entry listed twice counts once. */
-export const MAX_ENTRIES_READ = 32;
+export const MAX_ENTRIES_READ = 64;
 
 function select(didDocument, did, relationship, { kid, curves }) {
   if (!didDocument || typeof didDocument !== "object") {

@@ -71,8 +71,8 @@ test("each listed key is read once, up to MAX_ENTRIES_READ", () => {
 
   const ids = others.map((_, i) => `other-${i}`);
   assert.equal(selectKey(doc(...ids.slice(1), "good"), DID, "keyAgreement", options).kid, x25519.id);
-  assert.throws(() => selectKey(doc(...ids, "good"), DID, "keyAgreement", options), /the first 32 keyAgreement entries/);
+  assert.throws(() => selectKey(doc(...ids, "good"), DID, "keyAgreement", options), /the first 64 keyAgreement entries/);
   assert.equal(selectKey(doc(...ids, "good"), DID, "keyAgreement", { ...options, kid: x25519.id }).kid, x25519.id, "a named key");
   assert.equal(selectPqKey(doc(...ids.slice(1), "pq"), DID).pqKid, pq.id);
-  assert.throws(() => selectPqKey(doc(...ids, "pq"), DID), /more than 32/);
+  assert.throws(() => selectPqKey(doc(...ids, "pq"), DID), /more than 64/);
 });
