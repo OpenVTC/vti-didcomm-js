@@ -6,7 +6,6 @@
 // B3: DID resolver (did:key + did:peer in-tree, did:webvh via
 //     didwebvh-ts, did:scid:vh:1 through its did:webvh log, did:webs
 //     in-tree with its KERI key event log verification).
-// B4: VTA REST auth via DIDComm-packed /auth/.
 // M1-M4: mediator transport — mediator auth, routing/2.0/forward,
 //        WebSocket + message-pickup 3.0 live delivery, sendAndWait.
 // net-guard: egress policy for endpoints the caller did not choose.
@@ -50,7 +49,7 @@ export {
   addScidSource,
   DEFAULT_DID_CACHE_TTL_MS,
 } from "./resolver.js";
-export * as vtaRestAuth from "./vta-rest-auth.js";
+export { generateEphemeralClient } from "./ephemeral-client.js";
 export { buildForward } from "./forward.js";
 export { authenticateToMediator, resolveMediator, parseMediatorEndpoints } from "./mediator-auth.js";
 export {

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking: the REST sign-in to a VTA** (`./vta-rest-auth`, and `vtaRestAuth`
+  in the main entry), with `authenticate` and `refresh`. It posted to
+  `/auth/challenge`, `/auth/` and `/auth/refresh` with the
+  `auth/authenticate/0.1` and `auth/refresh/0.1` message types. A VTA has had
+  none of these routes since VTI-Eucalyptus (VTI PR #1858), so every call
+  failed. To talk to a VTA, use `connectVtaViaMediator`: it needs no sign-in
+  to the VTA.
+
+### Changed
+
+- **Breaking: `generateEphemeralClient` moved** from `./vta-rest-auth` to
+  `./ephemeral-client`. The main entry exports it directly, no longer as
+  `vtaRestAuth.generateEphemeralClient`. What it returns is unchanged.
+
 ## [0.19.1] - 2027-01-01
 
 ### Changed

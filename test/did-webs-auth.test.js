@@ -6,8 +6,8 @@
 // These tests take a VTA and a mediator minted by `affinidi-did-webs` 0.13.3
 // (`test/fixtures/did-webs/parties/README.md`), resolve them through the real
 // did:webs resolver over a mocked network, and drive every path that turns
-// their documents into keys: mediator auth, VTA REST auth, the VTA DIDComm
-// client's recipient key, and its inbound-sender lookup.
+// their documents into keys: mediator auth, the VTA DIDComm client's recipient
+// key, and its inbound-sender lookup.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -25,7 +25,7 @@ import { unpack } from "../src/unpack.js";
 import { clearDidCache } from "../src/resolver.js";
 import { publicKeyOf, selectKey, x25519KeyAgreement } from "../src/verification-method.js";
 import { authenticateToMediator, parseMediatorEndpoints } from "../src/mediator-auth.js";
-import { authenticate, generateEphemeralClient } from "../src/vta-rest-auth.js";
+import { generateEphemeralClient } from "../src/ephemeral-client.js";
 import { resolveX25519KeyAgreement, resolveX25519KeyAgreementKey } from "../src/vta-didcomm.js";
 import { unpackInbound } from "../src/mediator-transport.js";
 import { asRustDocument } from "./support-did-webs-vectors.js";
@@ -260,48 +260,6 @@ test("authenticateToMediator: to a did:webs mediator, resolved over the network"
   );
   assert.equal(opened.message.body.challenge, "CHAL");
   assert.equal(opened.senderKid, client.kid);
-});
-
-// ─── VTA REST auth to a did:webs VTA ────────────────────────────────────
-
-test("vta-rest-auth authenticate: to a did:webs VTA with key roles", async (t) => {
-  withNetwork(t);
-  const client = generateEphemeralClient();
-  let authJwe = null;
-  const fetch = async (url, init) => {
-    if (url === "https://vta.example.com/api/auth/challenge") {
-      return json({ challenge: "C1", sessionId: "S1", expiresAt: "2027-01-01T00:01:00Z" });
-    }
-    if (url === "https://vta.example.com/api/auth/") {
-      authJwe = init.body;
-      return json({
-        session: { id: "S1", issuedAt: "2027-01-01T00:00:00Z" },
-        tokens: { accessToken: "vta.jwt", refreshToken: "vta.r", expiresIn: 900, refreshExpiresIn: 3600 },
-      });
-    }
-    return new Response(`unexpected ${url}`, { status: 404 });
-  };
-  const result = await authenticate({
-    baseUrl: "https://vta.example.com/api",
-    vtaDid: VTA.did,
-    clientDid: client.did,
-    clientX25519Private: client.privateKey,
-    clientX25519Public: client.publicKey,
-    fetch,
-  });
-  assert.equal(result.accessToken, "vta.jwt");
-
-  // Packed to the designated X25519 key — not the P-256 key listed first,
-  // and not a signing key — under its did:webs id.
-  assert.equal(JSON.parse(authJwe).recipients[0].header.kid, VTA_X25519_KID);
-  const opened = await unpack(
-    authJwe,
-    { kid: VTA_X25519_KID, privateJwk: jwk.privateJwk("X25519", VTA_X25519_PRIVATE, x25519.publicKeyFrom(VTA_X25519_PRIVATE)) },
-    { publicJwk: jwk.publicJwk("X25519", client.publicKey) },
-  );
-  assert.equal(opened.message.body.challenge, "C1");
-  assert.equal(opened.message.body.session_id, "S1");
-  assert.deepEqual(opened.message.to, [VTA.did]);
 });
 
 // ─── DIDComm to and from a did:webs VTA ─────────────────────────────────
