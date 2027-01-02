@@ -55,3 +55,11 @@ add("of two methods with one id the first counts, long", doc([method(0, LONG), m
 
 const SCID = "did:scid:vh:1:QmKeys";
 add("a did:scid reference with a source", { id: SCID, verificationMethod: [method(0, LONG, `${SCID}#k0`)], authentication: times(9, () => `${SCID}?src=a.example#k0`) }, SCID);
+
+// Two methods whose ids are one id, written differently, and a reference to a
+// method that only a relationship holds.
+const twin = (...m) => doc(m, { authentication: times(63, () => "#k") });
+add("two methods for one id, the short key first", twin(method(0, undefined, "k"), method(0, LONG, "#k")));
+add("two methods for one id, the long key first", twin(method(0, LONG, "#k"), method(0, undefined, "k")));
+add("40 pairs of methods for one id", doc(times(40, (i) => [method(i, undefined, `k${i}`), method(i, LONG, `#k${i}`)]).flat(), { authentication: times(40, (i) => `#k${i}`) }));
+add("an embedded long method, then its id 62 times", doc([], { authentication: [method(0, LONG, "#k"), ...times(62, () => "#k")] }));

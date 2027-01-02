@@ -4,12 +4,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { base58btcEncode } from "../src/multibase.js";
 import { createResolver } from "../src/resolver.js";
 import { checkKeyLimits, listedKeys, selectKey } from "../src/verification-method.js";
 import { cases } from "./fixtures/key-limits/cases.js";
 
 const verdicts = JSON.parse(readFileSync(new URL("./fixtures/key-limits/rust-verdicts.json", import.meta.url), "utf8"));
 const named = (name) => cases.find((c) => c.name === name);
+
+const ed25519Multikey = (byte) => `z${base58btcEncode(new Uint8Array([0xed, 0x01, ...new Uint8Array(32).fill(byte)]))}`;
 
 const verdict = (document, did) => {
   try {
@@ -32,6 +35,32 @@ test("the Rust library answered for these documents", () => {
 for (const [i, { name, did, document }] of cases.entries()) {
   test(`as in Rust: ${name}`, () => assert.deepEqual(verdict(document, did), verdicts[i].rust));
 }
+
+test("a reader gets the methods that were counted", () => {
+  const isLong = (vm) => vm?.publicKeyMultibase?.length > 200;
+  for (const { name, did, document } of cases.filter((_, i) => verdicts[i].rust === "accepted")) {
+    for (const list of ["authentication", "assertionMethod", "keyAgreement", "capabilityInvocation", "capabilityDelegation"]) {
+      assert.ok(listedKeys(document, did, list).filter(({ vm }) => isLong(vm)).length <= 8, `${name}, ${list}`);
+    }
+  }
+});
+
+test("of two methods with one id, however it is written, a reader gets the first", () => {
+  const did = "did:web:keys.example";
+  const method = (id, key) => ({ id, type: "Multikey", controller: did, publicKeyMultibase: ed25519Multikey(key) });
+  const spellings = ["k", "#k", `${did}#k`];
+  for (const first of spellings) {
+    for (const second of spellings) {
+      for (const entry of spellings) {
+        const document = { id: did, verificationMethod: [method(first, 1), method(second, 2)], authentication: [entry] };
+        for (const options of [{}, { kid: `${did}#k` }]) {
+          const { kid, publicKey } = selectKey(document, did, "authentication", options);
+          assert.deepEqual([kid, publicKey[0]], [`${did}#k`, 1], `${first} ${second} ${entry}`);
+        }
+      }
+    }
+  }
+});
 
 test("a document over a limit in another list gives no key, a named one neither", () => {
   const { did, document } = named("capabilityDelegation: 65 keys");

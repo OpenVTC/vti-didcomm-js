@@ -40,5 +40,9 @@
   {"name":"references to no method, 64","sha256":"d5d50748952e3b87555a0dd4b8d9fe41360681e94b98b26c82d1e304d05f4067","rust":"accepted"},
   {"name":"of two methods with one id the first counts","sha256":"ce3db7a91a5da7f218ca94bfa0d64b5a48d466bcd7be1e8310316e02cf143552","rust":"accepted"},
   {"name":"of two methods with one id the first counts, long","sha256":"9ec26c3ff8e239b31e6bfac57dedc6cb29202c161816bb781a8abe68404c7f3e","rust":{"list":"authentication","long":true,"max":8}},
-  {"name":"a did:scid reference with a source","sha256":"f0c8f14ece8e41e122f1bad2dc52d6e190e3b1059dfb84ed5f86215b24d9e82d","rust":{"list":"authentication","long":true,"max":8}}
+  {"name":"a did:scid reference with a source","sha256":"f0c8f14ece8e41e122f1bad2dc52d6e190e3b1059dfb84ed5f86215b24d9e82d","rust":{"list":"authentication","long":true,"max":8}},
+  {"name":"two methods for one id, the short key first","sha256":"f4e6d3bd81ebda79f1281bf139385ae5b4c333d211177fa17d2d3e9b6f722a2c","rust":"accepted"},
+  {"name":"two methods for one id, the long key first","sha256":"e9ce7a1d069f98bcdbd47cd0413a4c8e01c517b8d80706f2cf8e1a798b0199a5","rust":{"list":"authentication","long":true,"max":8}},
+  {"name":"40 pairs of methods for one id","sha256":"b97d5b53db3df0f6e166a96025b9a493db19c233ceb30c697737ecac70efe4f3","rust":"accepted"},
+  {"name":"an embedded long method, then its id 62 times","sha256":"0de19491ebab769ef91674c53d6b4489f8ab51613fa0dc766d9c81615359ffc4","rust":"accepted"}
 ]

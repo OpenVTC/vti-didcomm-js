@@ -197,8 +197,9 @@ const RELATIONSHIPS = ["authentication", "assertionMethod", "keyAgreement", "cap
  * long ones. A document over a limit is refused as a whole: a reader of the
  * rest would miss a key without knowing it. No key is decoded.
  *
- * The resolver checks every document it returns, and `selectKey` and
- * `listedKeys` the one they are given.
+ * Counted are the methods that `listedKeys` and `selectKey` read: all three use
+ * the same look-up. The resolver checks every document it returns, and these two
+ * the one they are given.
  *
  * @param {Object} didDocument
  * @param {string} did - the base of relative ids.
@@ -218,16 +219,26 @@ export function checkKeyLimits(didDocument, did) {
   }
   const longMethods = methods.filter(isLong).length;
   if (longMethods > MAX_LONG_VERIFICATION_METHODS) refuse("verificationMethod", MAX_LONG_VERIFICATION_METHODS, over);
-  // By id, without a did:scid `src`; the first method with an id is the one a reference names.
-  const byId = new Map();
-  const idOf = (id) => stripScidSrc(absolute(id, did));
-  for (const vm of longMethods > 0 ? methods : []) {
-    if (typeof vm?.id === "string" && !byId.has(idOf(vm.id))) byId.set(idOf(vm.id), vm);
-  }
+  const methodOf = lookUp(methods, did);
   for (const name of RELATIONSHIPS) {
-    const long = list(name).filter((entry) => isLong(typeof entry === "string" ? byId.get(idOf(entry)) : entry));
+    const long = list(name).filter((entry) => isLong(methodOf(entry)));
     if (long.length > MAX_LONG_KEYS) refuse(name, MAX_LONG_KEYS, over);
   }
+}
+
+/**
+ * What an entry of a relationship stands for: itself when it is a method, else
+ * the first of `methods` with its id. Both ids are read against `did` and
+ * without a did:scid `src`. The one look-up, for the count and for every reader,
+ * and the one of `affinidi-did-common`.
+ */
+function lookUp(methods, did) {
+  const idOf = (id) => stripScidSrc(absolute(id, did));
+  const byId = new Map();
+  for (const vm of methods) {
+    if (typeof vm?.id === "string" && !byId.has(idOf(vm.id))) byId.set(idOf(vm.id), vm);
+  }
+  return (entry) => (typeof entry === "string" ? byId.get(idOf(entry)) : entry);
 }
 
 /** Whether `vm` holds a key of more than LONG_KEY_CHARS characters. Counted in UTF-8, as the Rust library does. */
@@ -259,12 +270,10 @@ function absolute(reference, did) {
 export function listedKeys(didDocument, did, relationship) {
   checkKeyLimits(didDocument, did);
   const list = (name) => (Array.isArray(didDocument?.[name]) ? didDocument[name] : []);
-  const abs = (id) => (typeof id === "string" && id.startsWith("#") ? `${did}${id}` : id);
-  const methods = list("verificationMethod");
+  const methodOf = lookUp(list("verificationMethod"), did);
   return list(relationship).map((entry) => {
-    const id = abs(typeof entry === "string" ? entry : entry?.id);
-    const vm = typeof entry === "string" ? methods.find((v) => sameReference(abs(v?.id), id)) : entry;
-    return { id, vm };
+    const id = typeof entry === "string" ? entry : entry?.id;
+    return { id: typeof id === "string" ? absolute(id, did) : id, vm: methodOf(entry) };
   });
 }
 
@@ -276,12 +285,15 @@ function select(didDocument, did, relationship, { kid, curves }) {
   if (!Array.isArray(entries) || entries.length === 0) {
     throw new Error(`verification-method: ${did} has no ${relationship} entries`);
   }
-  checkKeyLimits(didDocument, did);
+  const listed = listedKeys(didDocument, did, relationship);
+  const named = kid && listed.find(({ id }) => typeof id === "string" && sameReference(id, kid));
   const allowed = curves ? new Set(curves) : null;
-  const methods = Array.isArray(didDocument.verificationMethod) ? didDocument.verificationMethod : [];
-  const abs = (id) => (typeof id === "string" && id.startsWith("#") ? `${did}${id}` : id);
   const reasons = [];
-  for (const { id, vm } of kid ? named(entries, methods, abs, kid) : listedKeys(didDocument, did, relationship)) {
+  const read = new Set();
+  for (const { id, vm } of kid ? (named ? [named] : []) : listed) {
+    // A method listed again is not read again.
+    if (vm && read.has(vm)) continue;
+    read.add(vm);
     if (typeof id !== "string") {
       reasons.push("an entry without an id");
       continue;
@@ -312,18 +324,6 @@ function select(didDocument, did, relationship, { kid, curves }) {
     `verification-method: ${did} has no usable${wanted} ${relationship} key` +
       (reasons.length ? ` (${reasons.join("; ")})` : ""),
   );
-}
-
-/** The first of `entries` whose id is `kid`, with its method. No other is read. */
-function named(entries, methods, abs, kid) {
-  const entry = entries.find((e) => {
-    const id = abs(typeof e === "string" ? e : e?.id);
-    return typeof id === "string" && sameReference(id, kid);
-  });
-  if (entry === undefined) return [];
-  if (typeof entry !== "string") return [{ id: abs(entry.id), vm: entry }];
-  const id = abs(entry);
-  return [{ id, vm: methods.find((v) => sameReference(abs(v?.id), id)) }];
 }
 
 /**
