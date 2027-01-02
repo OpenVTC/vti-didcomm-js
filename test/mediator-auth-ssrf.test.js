@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 
 import { authenticateToMediator, parseMediatorEndpoints, resolveMediator } from "../src/mediator-auth.js";
 import { connectVtaViaMediator } from "../src/vta-didcomm.js";
-import { generateEphemeralClient } from "../src/vta-rest-auth.js";
+import { generateEphemeralClient } from "../src/ephemeral-client.js";
 import { BLOCKED_ENDPOINT } from "../src/net-guard.js";
 import * as x25519 from "../src/x25519.js";
 import * as multibase from "../src/multibase.js";

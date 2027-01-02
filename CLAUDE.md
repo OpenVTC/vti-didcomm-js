@@ -23,9 +23,9 @@ Rules that bite hardest here:
 - **R3.6 — verify every message type and shape against the *current* Rust
   server, not memory.** When the Rust side changes a contract, this repo is
   the consumer most likely to be forgotten; when you change one, grep the
-  plugin and relay too. VTA REST auth was realigned in 0.6.1 — it had been
-  sending removed legacy `affinidi.com/atm/1.0/*` types and parsing envelopes
-  the VTA no longer emitted, so auth could not succeed at all. Note the
+  plugin and relay too. The VTA REST sign-in drifted twice
+  before it was removed: it sent message types, and called routes, that the VTA
+  no longer had, so it could not succeed at all. Note the
   *mediator* auth path legitimately keeps its own `atm/1.0` type; they are
   different services and it is not drift.
 - **R1.6 — ack only after durable handoff.** Fixed in 0.6.2 and easy to

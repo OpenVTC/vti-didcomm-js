@@ -11,10 +11,9 @@
 //       send the forward over the WS,
 //       await the VTA's response, correlated by thid == inner.id.
 //
-// Unlike the REST path (`vta-rest-auth.js`) there is NO VTA-side auth
-// handshake: the inner authcrypt envelope is self-authenticating and
-// the VTA ACL-checks the `from` DID. The only handshake here is with
-// the mediator (to authorize using it as a relay).
+// There is NO VTA-side auth handshake: the inner authcrypt envelope is
+// self-authenticating and the VTA ACL-checks the `from` DID. The only
+// handshake here is with the mediator (to authorize using it as a relay).
 
 import { resolve as resolveDid } from "./resolver.js";
 import { pack } from "./pack.js";

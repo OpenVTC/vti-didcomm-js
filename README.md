@@ -31,8 +31,6 @@ infrastructure for verifiable trust.
   Pluggable dispatcher for adding methods.
 - **Forward routing** — `https://didcomm.org/routing/2.0/forward`
   wrapping.
-- **VTA REST auth** — DIDComm-packed `/auth/` challenge-response + JWT
-  refresh (RFC 6749 §10.4 rotation).
 - **Mediator transport** — ATM challenge-response auth, browser
   WebSocket with subprotocol-bearer auth, message-pickup 3.0 live
   delivery, and `sendAndWait` request/response correlation.
@@ -105,8 +103,6 @@ is not a secret, so pass `from` whenever you know who should answer.
 
 Higher-level helpers:
 
-- `@openvtc/vti-didcomm-js/vta-rest-auth` — `authenticate` / `refresh` against a
-  VTA's REST `/auth/` surface.
 - `@openvtc/vti-didcomm-js/vta-didcomm` — `connectVtaViaMediator` →
   `client.sendAndWait(type, body)` over a mediator WebSocket.
 
@@ -150,8 +146,7 @@ await connectVtaViaMediator({
 `allowInsecure` only permits `http:` / `ws:`; it does not admit private
 hosts. `allowHosts` narrows the policy and never re-admits a blocked
 address. The same `netPolicy` option exists on `authenticateToMediator`,
-`resolveMediator`, `MediatorSession`, VTA REST `authenticate` /
-`refresh`, and DID resolution.
+`resolveMediator`, `MediatorSession` and DID resolution.
 
 `did:webvh` resolution is on the same policy, because a webvh
 identifier names the host its log is fetched from — and identifiers
@@ -257,7 +252,7 @@ numbers in messages — refused, not skipped.
 
 A did:webs party's keys are `JsonWebKey` verification methods
 (`publicKeyJwk`, ids `<did>#<CESR key>`), and with key roles each relationship
-names its own key. Mediator auth, VTA REST auth and the VTA DIDComm client read
+names its own key. Mediator auth and the VTA DIDComm client read
 keys through `./verification-method`, which takes `publicKeyJwk` and
 `publicKeyMultibase` alike and chooses a key by its relationship — so they
 authenticate and encrypt to a did:webs VTA, VTC or mediator exactly as to a
@@ -356,7 +351,7 @@ src/
   did-peer.js           did:peer resolver (numalgo 2, in-tree)
   resolver.js           method dispatcher
   forward.js            routing/2.0/forward wrapping
-  vta-rest-auth.js      VTA /auth/ + refresh
+  ephemeral-client.js   fresh X25519 did:key client identity
   forward.js, mediator-auth.js, mediator-transport.js, vta-didcomm.js
                         mediator transport (auth, WS live delivery, sendAndWait)
   net-guard.js          egress policy for untrusted endpoints (browser + Node)

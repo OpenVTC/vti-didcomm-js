@@ -1,7 +1,7 @@
 // DID document verification methods → key bytes, chosen by relationship.
 //
 // The one place this library turns a verification method into a public key.
-// Every auth and encryption path (mediator auth, VTA REST auth, the VTA
+// Every auth and encryption path (mediator auth, the VTA
 // DIDComm client and its inbound-sender lookup) goes through here, so a DID
 // method that publishes its keys differently is supported everywhere at once
 // or nowhere.

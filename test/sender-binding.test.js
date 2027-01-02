@@ -11,7 +11,7 @@ import { pack } from "../src/pack.js";
 import { packAnoncrypt } from "../src/anoncrypt.js";
 import { unpack, SenderMismatchError, E_SENDER_MISMATCH } from "../src/unpack.js";
 import { MediatorSession, unpackInbound, E_UNAUTHENTICATED_FRAME } from "../src/mediator-transport.js";
-import { generateEphemeralClient } from "../src/vta-rest-auth.js";
+import { generateEphemeralClient } from "../src/ephemeral-client.js";
 import * as jwk from "../src/jwk.js";
 import * as x25519 from "../src/x25519.js";
 import * as multibase from "../src/multibase.js";

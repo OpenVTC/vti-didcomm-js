@@ -2,12 +2,8 @@
 //
 // This is the auth handshake that authorizes a client to USE the
 // mediator as a relay (send via /inbound or WS, receive via live
-// delivery). It is distinct from VTA auth:
-//   - VTA REST auth (`vta-rest-auth.js`) authenticates the client TO
-//     the VTA and yields a VTA JWT.
-//   - Mediator auth (here) authenticates the client to the MEDIATOR
-//     and yields a mediator JWT used for the WS subprotocol bearer
-//     and /inbound|/fetch bearer header.
+// delivery): it yields a mediator JWT used for the WS subprotocol bearer
+// and /inbound|/fetch bearer header. It is not a sign-in to the VTA.
 //
 // Over DIDComm-via-mediator there is NO separate VTA auth — each
 // authcrypt'd message forwarded to the VTA is self-authenticating

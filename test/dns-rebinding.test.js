@@ -23,7 +23,7 @@ import { authenticateToMediator } from "../src/mediator-auth.js";
 import * as didWebvh from "../src/did-webvh.js";
 import { guardedLookup } from "../src/net-guard-node.js";
 import { BLOCKED_ENDPOINT } from "../src/net-guard.js";
-import { generateEphemeralClient } from "../src/vta-rest-auth.js";
+import { generateEphemeralClient } from "../src/ephemeral-client.js";
 import * as x25519 from "../src/x25519.js";
 import * as multibase from "../src/multibase.js";
 

@@ -17,7 +17,7 @@ import { resolve as resolveDid } from "../src/resolver.js";
 import { resolveX25519KeyAgreementKey } from "../src/vta-didcomm.js";
 import { unpackInbound } from "../src/mediator-transport.js";
 import { pack } from "../src/pack.js";
-import { generateEphemeralClient } from "../src/vta-rest-auth.js";
+import { generateEphemeralClient } from "../src/ephemeral-client.js";
 import { BLOCKED_ENDPOINT } from "../src/net-guard.js";
 import * as jwk from "../src/jwk.js";
 

@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 
 import { buildForward, FORWARD_MESSAGE_TYPE } from "../src/forward.js";
 import { pack } from "../src/pack.js";
-import { generateEphemeralClient } from "../src/vta-rest-auth.js";
+import { generateEphemeralClient } from "../src/ephemeral-client.js";
 import * as x25519 from "../src/x25519.js";
 import * as multibase from "../src/multibase.js";
 import * as jwk from "../src/jwk.js";
