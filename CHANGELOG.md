@@ -12,6 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Packing removes old types first.** The build of `types` starts from an empty
   folder, so a package can't ship the types of a source file that is gone.
 
+## [0.19.1] - 2027-01-01
+
+### Changed
+
+- **Values in base58 and lists of keys have a maximum length.** `base58btcDecode`
+  reads up to 8,192 characters, and `did:peer` resolves up to 8,192. At most 64
+  keys of a relationship are read, and at most 8 of them may be longer than 200
+  characters, as post-quantum keys are. A multikey may have at most 4,096
+  characters. Longer input is refused with an error that names the limit.
+
 ## [0.19.0] - 2026-12-25
 
 ### Added

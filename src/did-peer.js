@@ -39,6 +39,9 @@ import * as b64u from "./base64url.js";
 
 const PREFIX = "did:peer:";
 
+/** Longest did:peer resolved, as the VTA's `MAX_DID_LEN`. */
+export const MAX_DID_LEN = 8192;
+
 const PURPOSE_RELATIONSHIP = {
   A: "assertionMethod",
   E: "keyAgreement",
@@ -66,6 +69,9 @@ export function resolve(did) {
   }
   if (!did.startsWith(PREFIX)) {
     throw new Error(`did:peer resolve: identifier must start with "did:peer:" (got ${JSON.stringify(did.slice(0, 32))}…)`);
+  }
+  if (did.length > MAX_DID_LEN) {
+    throw new Error(`did:peer resolve: ${did.length} characters, more than the ${MAX_DID_LEN} accepted`);
   }
   const body = did.slice(PREFIX.length);
   const numalgo = body[0];

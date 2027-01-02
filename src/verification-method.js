@@ -175,6 +175,46 @@ export function selectKey(didDocument, did, relationship, { kid, curves, label }
 
 const PREFIX = "verification-method: ";
 
+/** Most entries of one relationship that is searched. One listed twice counts twice. */
+export const MAX_LISTED_KEYS = 64;
+/** Most of them that may be long, as post-quantum keys are. */
+export const MAX_LONG_KEYS = 8;
+/** A multikey of more characters is long. An Ed25519, X25519 or P-256 key has about 50. */
+export const LONG_KEY_CHARS = 200;
+
+/**
+ * The entries of `relationship` with their verification methods.
+ * Decodes none of them.
+ *
+ * @param {Object} didDocument
+ * @param {string} did - the base of relative ids.
+ * @param {string} relationship
+ * @returns {{ id: unknown, vm: unknown }[]} `vm` is `undefined` for a
+ *   reference to no method.
+ * @throws {Error} for more than MAX_LISTED_KEYS entries, or MAX_LONG_KEYS long keys.
+ */
+export function listedKeys(didDocument, did, relationship) {
+  const list = (name) => (Array.isArray(didDocument?.[name]) ? didDocument[name] : []);
+  const entries = list(relationship);
+  if (entries.length > MAX_LISTED_KEYS) {
+    throw new Error(`verification-method: ${did} lists more than ${MAX_LISTED_KEYS} ${relationship} keys`);
+  }
+  const abs = (id) => (typeof id === "string" && id.startsWith("#") ? `${did}${id}` : id);
+  const methods = list("verificationMethod");
+  const listed = entries.map((entry) => {
+    const id = abs(typeof entry === "string" ? entry : entry?.id);
+    const vm = typeof entry === "string" ? methods.find((v) => sameReference(abs(v?.id), id)) : entry;
+    return { id, vm };
+  });
+  const isLong = ({ vm }) => typeof vm?.publicKeyMultibase === "string" && vm.publicKeyMultibase.length > LONG_KEY_CHARS;
+  if (listed.filter(isLong).length > MAX_LONG_KEYS) {
+    throw new Error(
+      `verification-method: ${did} lists more than ${MAX_LONG_KEYS} ${relationship} keys of over ${LONG_KEY_CHARS} characters`,
+    );
+  }
+  return listed;
+}
+
 function select(didDocument, did, relationship, { kid, curves }) {
   if (!didDocument || typeof didDocument !== "object") {
     throw new TypeError(`verification-method: no DID document for ${did}`);
@@ -187,14 +227,11 @@ function select(didDocument, did, relationship, { kid, curves }) {
   const methods = Array.isArray(didDocument.verificationMethod) ? didDocument.verificationMethod : [];
   const abs = (id) => (typeof id === "string" && id.startsWith("#") ? `${did}${id}` : id);
   const reasons = [];
-  for (const entry of entries) {
-    const id = abs(typeof entry === "string" ? entry : entry?.id);
+  for (const { id, vm } of kid ? named(entries, methods, abs, kid) : listedKeys(didDocument, did, relationship)) {
     if (typeof id !== "string") {
       reasons.push("an entry without an id");
       continue;
     }
-    if (kid && !sameReference(id, kid)) continue;
-    const vm = typeof entry === "string" ? methods.find((v) => sameReference(abs(v?.id), id)) : entry;
     let key;
     try {
       if (!vm) throw new Error(`verification-method: ${relationship} reference ${id} is not in verificationMethod[]`);
@@ -221,6 +258,18 @@ function select(didDocument, did, relationship, { kid, curves }) {
     `verification-method: ${did} has no usable${wanted} ${relationship} key` +
       (reasons.length ? ` (${reasons.join("; ")})` : ""),
   );
+}
+
+/** The first of `entries` whose id is `kid`, with its method. However many others there are, none is read. */
+function named(entries, methods, abs, kid) {
+  const entry = entries.find((e) => {
+    const id = abs(typeof e === "string" ? e : e?.id);
+    return typeof id === "string" && sameReference(id, kid);
+  });
+  if (entry === undefined) return [];
+  if (typeof entry !== "string") return [{ id: abs(entry.id), vm: entry }];
+  const id = abs(entry);
+  return [{ id, vm: methods.find((v) => sameReference(abs(v?.id), id)) }];
 }
 
 /**
