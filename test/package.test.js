@@ -2,11 +2,12 @@
 import { execFileSync } from 'node:child_process';
 import {
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -18,7 +19,16 @@ import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-test('packs fresh types, and none an earlier build left behind', () => {
+/** Every file below `dir`, by its path there. */
+const filesIn = (dir) =>
+  Object.fromEntries(
+    readdirSync(dir, { recursive: true, encoding: 'utf8' })
+      .sort()
+      .filter((name) => statSync(join(dir, name)).isFile())
+      .map((name) => [name, readFileSync(join(dir, name), 'utf8')]),
+  );
+
+test('packs exactly the source and the types it builds to', () => {
   const work = mkdtempSync(join(tmpdir(), 'vti-didcomm-js-pack-'));
   try {
     const copy = join(work, 'copy');
@@ -30,16 +40,21 @@ test('packs fresh types, and none an earlier build left behind', () => {
     writeFileSync(join(copy, 'types', 'index.d.ts'), '// outdated\n');
     writeFileSync(join(copy, 'types', 'removed.d.ts'), '// outdated\n');
 
-    execFileSync('npm', ['pack', '--offline', '--pack-destination', work], {
-      cwd: copy,
-      stdio: 'pipe',
-    });
-    const { version } = JSON.parse(readFileSync(join(copy, 'package.json'), 'utf8'));
-    execFileSync('tar', ['-xzf', join(work, `openvtc-vti-didcomm-js-${version}.tgz`), '-C', work]);
+    const run = (command, args) => execFileSync(command, args, { cwd: copy, stdio: 'pipe' });
+    run('npm', ['pack', '--offline', '--pack-destination', work]);
+    const manifest = readFileSync(join(root, 'package.json'), 'utf8');
+    const { version } = JSON.parse(manifest);
+    run('tar', ['-xzf', join(work, `openvtc-vti-didcomm-js-${version}.tgz`), '-C', work]);
 
-    const packed = join(work, 'package', 'types');
-    assert.doesNotMatch(readFileSync(join(packed, 'index.d.ts'), 'utf8'), /outdated/);
-    assert.equal(existsSync(join(packed, 'removed.d.ts')), false);
+    const tsc = join('node_modules', 'typescript', 'bin', 'tsc');
+    run(process.execPath, [tsc, '-p', 'tsconfig.types.json', '--outDir', 'built']);
+
+    const packed = join(work, 'package');
+    const built = filesIn(join(copy, 'built'));
+    assert.ok(built['index.d.ts']);
+    assert.deepEqual(filesIn(join(packed, 'types')), built);
+    assert.deepEqual(filesIn(join(packed, 'src')), filesIn(join(root, 'src')));
+    assert.equal(readFileSync(join(packed, 'package.json'), 'utf8'), manifest);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
