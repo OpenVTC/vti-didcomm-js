@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The limits for the number of keys hold for the whole DID document**, as in
+  `affinidi-did-common` 0.6.12. Until now only the relationship that was
+  searched was checked. Now each of the five relationships may list 64 keys, 8
+  of them longer than 200 characters, and `verificationMethod` may have 320
+  methods, 40 of them with such a key. A document over any of these is refused:
+  - by the resolver, which rejects with an error that names the list;
+  - by `selectKey`, `x25519KeyAgreement`, `listedKeys` and `selectPqKey`, also
+    when the key is named by `kid`, which had no limit before.
+- **A key in `publicKeyBase58` counts as long too.** It is still not read.
+
+### Added
+
+- `checkKeyLimits(didDocument, did)` in `./verification-method`, for a document
+  that does not come from this library's resolver, and its limits
+  `MAX_VERIFICATION_METHODS` and `MAX_LONG_VERIFICATION_METHODS`.
+
 ## [0.19.1] - 2027-01-01
 
 ### Changed

@@ -84,7 +84,7 @@ test("a relationship is searched up to 64 keys", () => {
   const more = listing(...others(63, ED25519), x25519, pq);
   assert.throws(() => x25519Of(more), /more than 64 keyAgreement keys/);
   assert.throws(() => selectPqKey(more, DID), /more than 64 keyAgreement keys/);
-  assert.equal(x25519Of(more, { kid: x25519.id }), x25519.id, "a named key");
+  assert.throws(() => x25519Of(more, { kid: x25519.id }), /more than 64 keyAgreement keys/, "a named key");
 });
 
 test("up to 8 of them may be long", () => {
@@ -94,6 +94,6 @@ test("up to 8 of them may be long", () => {
   const more = listing(...others(8, "z".repeat(201)), x25519, pq);
   assert.throws(() => x25519Of(more), /more than 8 keyAgreement keys of over 200 characters/);
   assert.throws(() => selectPqKey(more, DID), /more than 8 keyAgreement keys of over 200 characters/);
-  assert.equal(x25519Of(more, { kid: x25519.id }), x25519.id, "a named key");
+  assert.throws(() => x25519Of(more, { kid: x25519.id }), /more than 8 keyAgreement keys/, "a named key");
   assert.equal(x25519Of(listing(...others(62, "z".repeat(200)), x25519, pq)), x25519.id);
 });

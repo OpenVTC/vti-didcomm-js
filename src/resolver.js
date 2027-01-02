@@ -56,6 +56,7 @@ import * as didWebvh from "./did-webvh.js";
 import * as didPeer from "./did-peer.js";
 import * as didScid from "./did-scid.js";
 import * as didWebs from "./did-webs.js";
+import { checkKeyLimits } from "./verification-method.js";
 
 const DEFAULT_RESOLVERS = Object.freeze({
   key: didKey,
@@ -136,7 +137,11 @@ export function createResolver(
     }
     // `options` is passed through untouched, so a caller's `netPolicy`
     // reaches did:webvh and vets the host before it is fetched from.
-    return handler.resolve(did, options);
+    const result = await handler.resolve(did, options);
+    // A document that lists too many keys is refused here, before it is
+    // cached or any caller reads it, as affinidi-did-resolver-cache-sdk does.
+    if (result?.didDocument) checkKeyLimits(result.didDocument, did.split(/[?#]/)[0]);
+    return result;
   }
 
   function isCacheable(result) {
