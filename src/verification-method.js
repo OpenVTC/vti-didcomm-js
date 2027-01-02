@@ -46,7 +46,7 @@ import * as multibase from "./multibase.js";
 import * as jwk from "./jwk.js";
 import * as p256 from "./p256.js";
 import * as b64u from "./base64url.js";
-import { sameReference } from "./did-scid.js";
+import { sameReference, stripScidSrc } from "./did-scid.js";
 
 /** Curves this library has a primitive for. */
 export const ED25519 = "Ed25519";
@@ -160,7 +160,8 @@ export function publicKeyOf(vm) {
  *   `verification-method`.
  * @returns {{ kid: string, crv: "Ed25519"|"X25519"|"P-256"|"ML-DSA-44"|"ML-DSA-65"|"ML-DSA-87", publicKey: Uint8Array, publicJwk: Object }}
  *   `publicJwk` is an `AKP` JWK (`kty`, `alg`, `pub`) for an ML-DSA key.
- * @throws {Error} when no entry qualifies.
+ * @throws {Error} when no entry qualifies, or for a document over a limit of
+ *   `checkKeyLimits`, with `kid` too.
  */
 export function selectKey(didDocument, did, relationship, { kid, curves, label } = {}) {
   try {
@@ -175,12 +176,85 @@ export function selectKey(didDocument, did, relationship, { kid, curves, label }
 
 const PREFIX = "verification-method: ";
 
-/** Most entries of one relationship that is searched. One listed twice counts twice. */
+/** Most entries of one verification relationship. One listed twice counts twice. */
 export const MAX_LISTED_KEYS = 64;
-/** Most of them that may be long, as post-quantum keys are. */
+/** Most of them that may name a long key, as post-quantum keys are. */
 export const MAX_LONG_KEYS = 8;
-/** A multikey of more characters is long. An Ed25519, X25519 or P-256 key has about 50. */
+/** Most methods in `verificationMethod`: as many as the five relationships can list together. */
+export const MAX_VERIFICATION_METHODS = 5 * MAX_LISTED_KEYS;
+/** Most of them that may hold a long key. */
+export const MAX_LONG_VERIFICATION_METHODS = 5 * MAX_LONG_KEYS;
+/** A key of more characters is long. An Ed25519, X25519 or P-256 key has about 50. */
 export const LONG_KEY_CHARS = 200;
+
+const RELATIONSHIPS = ["authentication", "assertionMethod", "keyAgreement", "capabilityInvocation", "capabilityDelegation"];
+
+/**
+ * Refuse a DID document that lists more keys than a reader has to accept, as
+ * `Document::check_key_limits` of `affinidi-did-common` does: in any of the
+ * five relationships MAX_LISTED_KEYS entries, of which MAX_LONG_KEYS long ones,
+ * and MAX_VERIFICATION_METHODS methods, of which MAX_LONG_VERIFICATION_METHODS
+ * long ones. A document over a limit is refused as a whole: a reader of the
+ * rest would miss a key without knowing it. No key is decoded.
+ *
+ * Counted are the methods that `listedKeys` and `selectKey` read: all three use
+ * the same look-up. The resolver checks every document it returns, and these two
+ * the one they are given.
+ *
+ * @param {Object} didDocument
+ * @param {string} did - the base of relative ids.
+ * @throws {Error} naming the list and its limit.
+ */
+export function checkKeyLimits(didDocument, did) {
+  const list = (name) => (Array.isArray(didDocument?.[name]) ? didDocument[name] : []);
+  const refuse = (name, max, long = "") => {
+    throw new Error(`verification-method: ${did} lists more than ${max} ${name} keys${long}`);
+  };
+  const over = ` of over ${LONG_KEY_CHARS} characters`;
+  // The counts first: looking up what an entry names takes longer.
+  const methods = list("verificationMethod");
+  if (methods.length > MAX_VERIFICATION_METHODS) refuse("verificationMethod", MAX_VERIFICATION_METHODS);
+  for (const name of RELATIONSHIPS) {
+    if (list(name).length > MAX_LISTED_KEYS) refuse(name, MAX_LISTED_KEYS);
+  }
+  const longMethods = methods.filter(isLong).length;
+  if (longMethods > MAX_LONG_VERIFICATION_METHODS) refuse("verificationMethod", MAX_LONG_VERIFICATION_METHODS, over);
+  const methodOf = lookUp(methods, did);
+  for (const name of RELATIONSHIPS) {
+    const long = list(name).filter((entry) => isLong(methodOf(entry)));
+    if (long.length > MAX_LONG_KEYS) refuse(name, MAX_LONG_KEYS, over);
+  }
+}
+
+/**
+ * What an entry of a relationship stands for: itself when it is a method, else
+ * the first of `methods` with its id. Both ids are read against `did` and
+ * without a did:scid `src`. The one look-up, for the count and for every reader,
+ * and the one of `affinidi-did-common`.
+ */
+function lookUp(methods, did) {
+  const idOf = (id) => stripScidSrc(absolute(id, did));
+  const byId = new Map();
+  for (const vm of methods) {
+    if (typeof vm?.id === "string" && !byId.has(idOf(vm.id))) byId.set(idOf(vm.id), vm);
+  }
+  return (entry) => (typeof entry === "string" ? byId.get(idOf(entry)) : entry);
+}
+
+/** Whether `vm` holds a key of more than LONG_KEY_CHARS characters. Counted in UTF-8, as the Rust library does. */
+function isLong(vm) {
+  return [vm?.publicKeyMultibase, vm?.publicKeyBase58].some(
+    (text) =>
+      typeof text === "string" &&
+      (text.length > LONG_KEY_CHARS || new TextEncoder().encode(text).length > LONG_KEY_CHARS),
+  );
+}
+
+/** `reference` against `did`, as `absolutize_reference` of `affinidi-did-common`: without a scheme it is a fragment. */
+function absolute(reference, did) {
+  if (reference === "" || reference.includes(":")) return reference;
+  return /^[#?/]/.test(reference) ? `${did}${reference}` : `${did}#${reference}`;
+}
 
 /**
  * The entries of `relationship` with their verification methods.
@@ -191,28 +265,16 @@ export const LONG_KEY_CHARS = 200;
  * @param {string} relationship
  * @returns {{ id: unknown, vm: unknown }[]} `vm` is `undefined` for a
  *   reference to no method.
- * @throws {Error} for more than MAX_LISTED_KEYS entries, or MAX_LONG_KEYS long keys.
+ * @throws {Error} for a document over a limit of `checkKeyLimits`.
  */
 export function listedKeys(didDocument, did, relationship) {
+  checkKeyLimits(didDocument, did);
   const list = (name) => (Array.isArray(didDocument?.[name]) ? didDocument[name] : []);
-  const entries = list(relationship);
-  if (entries.length > MAX_LISTED_KEYS) {
-    throw new Error(`verification-method: ${did} lists more than ${MAX_LISTED_KEYS} ${relationship} keys`);
-  }
-  const abs = (id) => (typeof id === "string" && id.startsWith("#") ? `${did}${id}` : id);
-  const methods = list("verificationMethod");
-  const listed = entries.map((entry) => {
-    const id = abs(typeof entry === "string" ? entry : entry?.id);
-    const vm = typeof entry === "string" ? methods.find((v) => sameReference(abs(v?.id), id)) : entry;
-    return { id, vm };
+  const methodOf = lookUp(list("verificationMethod"), did);
+  return list(relationship).map((entry) => {
+    const id = typeof entry === "string" ? entry : entry?.id;
+    return { id: typeof id === "string" ? absolute(id, did) : id, vm: methodOf(entry) };
   });
-  const isLong = ({ vm }) => typeof vm?.publicKeyMultibase === "string" && vm.publicKeyMultibase.length > LONG_KEY_CHARS;
-  if (listed.filter(isLong).length > MAX_LONG_KEYS) {
-    throw new Error(
-      `verification-method: ${did} lists more than ${MAX_LONG_KEYS} ${relationship} keys of over ${LONG_KEY_CHARS} characters`,
-    );
-  }
-  return listed;
 }
 
 function select(didDocument, did, relationship, { kid, curves }) {
@@ -223,11 +285,15 @@ function select(didDocument, did, relationship, { kid, curves }) {
   if (!Array.isArray(entries) || entries.length === 0) {
     throw new Error(`verification-method: ${did} has no ${relationship} entries`);
   }
+  const listed = listedKeys(didDocument, did, relationship);
+  const named = kid && listed.find(({ id }) => typeof id === "string" && sameReference(id, kid));
   const allowed = curves ? new Set(curves) : null;
-  const methods = Array.isArray(didDocument.verificationMethod) ? didDocument.verificationMethod : [];
-  const abs = (id) => (typeof id === "string" && id.startsWith("#") ? `${did}${id}` : id);
   const reasons = [];
-  for (const { id, vm } of kid ? named(entries, methods, abs, kid) : listedKeys(didDocument, did, relationship)) {
+  const read = new Set();
+  for (const { id, vm } of kid ? (named ? [named] : []) : listed) {
+    // A method listed again is not read again.
+    if (vm && read.has(vm)) continue;
+    read.add(vm);
     if (typeof id !== "string") {
       reasons.push("an entry without an id");
       continue;
@@ -258,18 +324,6 @@ function select(didDocument, did, relationship, { kid, curves }) {
     `verification-method: ${did} has no usable${wanted} ${relationship} key` +
       (reasons.length ? ` (${reasons.join("; ")})` : ""),
   );
-}
-
-/** The first of `entries` whose id is `kid`, with its method. However many others there are, none is read. */
-function named(entries, methods, abs, kid) {
-  const entry = entries.find((e) => {
-    const id = abs(typeof e === "string" ? e : e?.id);
-    return typeof id === "string" && sameReference(id, kid);
-  });
-  if (entry === undefined) return [];
-  if (typeof entry !== "string") return [{ id: abs(entry.id), vm: entry }];
-  const id = abs(entry);
-  return [{ id, vm: methods.find((v) => sameReference(abs(v?.id), id)) }];
 }
 
 /**

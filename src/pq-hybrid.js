@@ -264,9 +264,11 @@ export function advertisesPqHybrid(didDocument) {
  * @returns {{ pqKid: string, pqPublicKey: Uint8Array } | null}
  */
 export function selectPqKey(didDocument, did) {
+  const read = new Set();
   for (const { id, vm } of listedKeys(didDocument, did, "keyAgreement")) {
     if (typeof id !== "string") continue;
-    if (!isObject(vm) || typeof vm.publicKeyMultibase !== "string") continue;
+    if (!isObject(vm) || typeof vm.publicKeyMultibase !== "string" || read.has(vm)) continue;
+    read.add(vm);
     if (vm.revoked !== undefined && vm.revoked !== null) continue;
     try {
       const { codec, key } = multibase.decodeMultikey(vm.publicKeyMultibase);

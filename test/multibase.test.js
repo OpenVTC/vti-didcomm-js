@@ -113,3 +113,13 @@ test("real did:key Ed25519 strings decode + re-encode losslessly", () => {
     );
   }
 });
+
+test("base58btc: every length and every number of leading zeros comes back", () => {
+  for (let length = 0; length <= 24; length++) {
+    for (let zeros = 0; zeros <= length; zeros++) {
+      const bytes = Uint8Array.from({ length }, (_, i) => (i < zeros ? 0 : 255 - i));
+      assert.deepEqual(base58btcDecode(base58btcEncode(bytes)), bytes);
+    }
+  }
+  assert.throws(() => base58btcDecode("zzzzzzz0zz"), /invalid char "0" at 7/);
+});

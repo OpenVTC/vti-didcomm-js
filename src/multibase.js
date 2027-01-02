@@ -88,25 +88,32 @@ export function base58btcDecode(s) {
   }
   let zeros = 0;
   while (zeros < s.length && s[zeros] === "1") zeros++;
-  const bytes = [];
-  for (let i = zeros; i < s.length; i++) {
-    let carry = B58_LOOKUP[s.charCodeAt(i)];
-    if (carry === undefined) {
-      throw new Error(`base58btcDecode: invalid char ${JSON.stringify(s[i])} at ${i}`);
+  // The number in limbs of 16 bits, the lowest first. Five digits at a time:
+  // 58 ** 5 times a limb stays a safe integer.
+  const limbs = [];
+  for (let i = zeros; i < s.length; i += 5) {
+    const end = Math.min(i + 5, s.length);
+    let carry = 0;
+    for (let j = i; j < end; j++) {
+      const digit = B58_LOOKUP[s.charCodeAt(j)];
+      if (digit === undefined) {
+        throw new Error(`base58btcDecode: invalid char ${JSON.stringify(s[j])} at ${j}`);
+      }
+      carry = carry * 58 + digit;
     }
-    for (let j = 0; j < bytes.length; j++) {
-      carry += bytes[j] * 58;
-      bytes[j] = carry & 0xff;
-      carry >>= 8;
+    const factor = 58 ** (end - i);
+    for (let k = 0; k < limbs.length; k++) {
+      const v = limbs[k] * factor + carry;
+      carry = Math.floor(v / 65536);
+      limbs[k] = v - carry * 65536;
     }
-    while (carry > 0) {
-      bytes.push(carry & 0xff);
-      carry >>= 8;
-    }
+    for (; carry > 0; carry = Math.floor(carry / 65536)) limbs.push(carry % 65536);
   }
-  const out = new Uint8Array(zeros + bytes.length);
-  for (let i = bytes.length - 1, j = zeros; i >= 0; i--, j++) {
-    out[j] = bytes[i];
+  const top = limbs.length > 0 && limbs[limbs.length - 1] < 256 ? 1 : 0;
+  const out = new Uint8Array(zeros + 2 * limbs.length - top);
+  for (let k = 0, at = out.length; k < limbs.length; k++) {
+    out[--at] = limbs[k] & 0xff;
+    if (at > zeros) out[--at] = limbs[k] >> 8;
   }
   return out;
 }

@@ -281,6 +281,12 @@ it the same way as an Ed25519 one:
 const pq = selectKey(didDocument, did, "authentication", { kid, curves: ["ML-DSA-65"] });
 ```
 
+A document that lists too many keys is refused as a whole, by the resolver and
+by these functions: more than 64 in one relationship, or 320 in
+`verificationMethod`; of these, 8 and 40 may be longer than 200 characters, as
+post-quantum keys are. `affinidi-did-common` has the same limits. For a document
+from another source, `checkKeyLimits(didDocument, did)` checks the same.
+
 Browsers expose no DNS API, so a public name that resolves to a private
 address passes the URL check there; `allowHosts` is the strong control. In
 Node, `guardedLookup` also filters resolved addresses at connect time:
